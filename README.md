@@ -89,7 +89,7 @@ npm run lint
 
 ## Future scope
 
-Cloud synchronisation, bank connections, cross-device accounts, and shared household/student budgets are not currently implemented. These are possible future directions, not current features.
+Cloud synchronisation, bank connections, cross-device accounts, and shared household/student budgets are not currently implemented. These are possible future directions, not current features. They may not be implemented due to our offline-first principle, but can be discussed in the future.
 
 ## Privacy
 
