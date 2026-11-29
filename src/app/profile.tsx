@@ -23,12 +23,20 @@ import { router } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Alert,
+  Linking,
   Pressable,
   Share,
   StyleSheet,
+  Switch,
   TextInput,
   View,
 } from "react-native";
+import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import {
+  getNotificationPermissionStatus,
+  reconcileDailyCheckInNotification,
+  requestNotificationPermission,
+} from '@/notifications';
 
 function formatMinorToInput(minor: number, currency: string) {
   const digits = currencyDigits(currency);
@@ -74,6 +82,7 @@ export default function ProfileScreen() {
   const [pendingPacingMode, setPendingPacingMode] = useState(
     preferences.pacingMode,
   );
+  const [showReminderPicker, setShowReminderPicker] = useState(false);
   const [budgetModeSaving, setBudgetModeSaving] = useState(false);
   const isMonthlyCycleScheduled =
     preferences.budgetingMode === "monthly_cycle" &&
@@ -270,6 +279,57 @@ export default function ProfileScreen() {
     }
   };
 
+  const changeBudgetNotifications = async (enabled: boolean) => {
+    if (enabled) {
+      const status = await getNotificationPermissionStatus();
+      if (status !== 'granted') {
+        const requested = await requestNotificationPermission();
+        if (requested !== 'granted') {
+          setError('Android notification permission was denied. Budget alerts will remain disabled.');
+          await savePreferences({ budgetNotificationsEnabled: false });
+          return;
+        }
+      }
+    }
+    await savePreferences({ budgetNotificationsEnabled: enabled });
+    setNotice(enabled ? 'Budget notifications enabled.' : 'Budget notifications disabled.');
+  };
+
+  const changeInAppAlerts = async (enabled: boolean) => {
+    await savePreferences({ inAppBudgetAlertsEnabled: enabled });
+    setNotice(enabled ? 'In-app budget pop-ups enabled.' : 'In-app budget pop-ups disabled.');
+  };
+
+  const changeDailyReminder = async (enabled: boolean) => {
+    if (enabled) {
+      const status = await getNotificationPermissionStatus();
+      if (status !== 'granted') {
+        const requested = await requestNotificationPermission();
+        if (requested !== 'granted') {
+          setError('Android notification permission was denied. The reminder was not enabled.');
+          await savePreferences({ dailyCheckInEnabled: false });
+          await reconcileDailyCheckInNotification(false, preferences.dailyCheckInHour, preferences.dailyCheckInMinute);
+          return;
+        }
+      }
+    }
+    await savePreferences({ dailyCheckInEnabled: enabled });
+    await reconcileDailyCheckInNotification(enabled, preferences.dailyCheckInHour, preferences.dailyCheckInMinute);
+    setNotice(enabled ? 'Daily check-in reminder enabled.' : 'Daily check-in reminder disabled.');
+  };
+
+  const changeReminderTime = async (event: DateTimePickerEvent, selected?: Date) => {
+    setShowReminderPicker(false);
+    if (event.type === 'dismissed' || !selected) return;
+    const hour = selected.getHours();
+    const minute = selected.getMinutes();
+    await savePreferences({ dailyCheckInHour: hour, dailyCheckInMinute: minute });
+    if (preferences.dailyCheckInEnabled) {
+      await reconcileDailyCheckInNotification(true, hour, minute);
+    }
+    setNotice(`Check-in reminder set for ${selected.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`);
+  };
+
   return (
     <AppScaffold showFloatingAdd={false}>
       <Screen eyebrow="Your Setup" title="Profile & Settings">
@@ -399,6 +459,86 @@ export default function ProfileScreen() {
                 </AppText>
               </Surface>
             ) : null}
+          </Surface>
+        </View>
+
+        {/* Budget and check-in notifications */}
+        <View style={{ gap: Spacing.twelve }}>
+          <SectionTitle title="Alerts & Reminders" detail="Configure budget warnings and daily check-ins independently." />
+          <Surface style={{ gap: Spacing.sixteen }}>
+            <View style={[ui.row, { gap: Spacing.twelve }]}>
+              <View style={{ flex: 1, gap: Spacing.four }}>
+                <AppText variant="bodyMedium" weight="700">Budget Alerts</AppText>
+                <AppText variant="caption" color={p.textSecondary}>
+                  Android notifications at 20%, 10%, and 0% remaining.
+                </AppText>
+              </View>
+              <Switch
+                value={preferences.budgetNotificationsEnabled}
+                onValueChange={(enabled) => { void changeBudgetNotifications(enabled); }}
+                trackColor={{ false: p.backgroundSelected, true: p.accent }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+            <View style={[ui.row, { gap: Spacing.twelve }]}>
+              <View style={{ flex: 1, gap: Spacing.four }}>
+                <AppText variant="bodyMedium" weight="700">In-App Budget Pop-Ups</AppText>
+                <AppText variant="caption" color={p.textSecondary}>
+                  Show an interactive budget warning inside PocketPal.
+                </AppText>
+              </View>
+              <Switch
+                value={preferences.inAppBudgetAlertsEnabled}
+                onValueChange={(enabled) => { void changeInAppAlerts(enabled); }}
+                trackColor={{ false: p.backgroundSelected, true: p.accent }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+            <View style={[ui.row, { gap: Spacing.twelve }]}>
+              <View style={{ flex: 1, gap: Spacing.four }}>
+                <AppText variant="bodyMedium" weight="700">Daily Check-In Reminder</AppText>
+                <AppText variant="caption" color={p.textSecondary}>
+                  Daily reminder to record spending or mark a Zero-Spend Day.
+                </AppText>
+              </View>
+              <Switch
+                value={preferences.dailyCheckInEnabled}
+                onValueChange={(enabled) => { void changeDailyReminder(enabled); }}
+                trackColor={{ false: p.backgroundSelected, true: p.accent }}
+                thumbColor="#FFFFFF"
+              />
+            </View>
+            <Pressable
+              onPress={() => setShowReminderPicker(true)}
+              accessibilityRole="button"
+              style={[styles.reminderTime, { backgroundColor: p.backgroundSelected, borderColor: p.border }]}
+            >
+              <AppText variant="caption" color={p.textSecondary}>Reminder time</AppText>
+              <AppText variant="bodyMedium" weight="700">
+                {new Date(2000, 0, 1, preferences.dailyCheckInHour, preferences.dailyCheckInMinute).toLocaleTimeString(undefined, {
+                  hour: 'numeric',
+                  minute: '2-digit',
+                })}
+              </AppText>
+            </Pressable>
+            {showReminderPicker ? (
+              <DateTimePicker
+                value={new Date(2000, 0, 1, preferences.dailyCheckInHour, preferences.dailyCheckInMinute)}
+                mode="time"
+                is24Hour={false}
+                display="default"
+                onChange={changeReminderTime}
+              />
+            ) : null}
+            <Pressable
+              onPress={() => {
+                void Linking.openSettings();
+              }}
+              accessibilityRole="button"
+              style={ui.textAction}
+            >
+              <AppText variant="captionMedium" color={p.accent}>Open Android notification settings</AppText>
+            </Pressable>
           </Surface>
         </View>
 
@@ -679,7 +819,7 @@ export default function ProfileScreen() {
               <View style={{ flex: 1 }}>
                 <AppText variant="headline">PocketPal</AppText>
                 <AppText variant="caption" color={p.textSecondary}>
-                  Version 1.3.16 · Offline Edition
+                  Version 1.4.17 · Offline Edition
                 </AppText>
               </View>
             </View>
@@ -883,5 +1023,15 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+  },
+  reminderTime: {
+    minHeight: 56,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.twelve,
+    paddingVertical: Spacing.eight,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
 });

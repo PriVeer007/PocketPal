@@ -1,15 +1,28 @@
-import { DarkTheme, DefaultTheme, Redirect, Stack, ThemeProvider, useSegments } from 'expo-router';
+import { DarkTheme, DefaultTheme, Redirect, router, Stack, ThemeProvider, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
 import React, { Suspense, useEffect, useMemo } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, useColorScheme, View } from 'react-native';
+import * as Notifications from 'expo-notifications';
 import { ActionButton, AppText, Screen, Surface, usePalette } from '@/components/app-ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { DatabaseProvider, useFinance } from '@/store';
+import { BudgetAlertModal } from '@/components/budget-alert-modal';
+import { configureNotificationChannels, handleNotificationNavigation, reconcileDailyCheckInNotification } from '@/notifications';
+import { localDateKey } from '@/finance.mjs';
 
 // Prevent splash screen from auto hiding before data is hydrated
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+    shouldShowBanner: true,
+    shouldShowList: true,
+  }),
+});
 
 export default function RootLayout() {
   return (
@@ -40,11 +53,67 @@ function LoadingFallback() {
 }
 
 function RootNavigator() {
-  const { ready, error, retry, preferences } = useFinance();
+  const {
+    ready,
+    error,
+    retry,
+    preferences,
+    expenses,
+    zeroSpendDays,
+    budgetAlert,
+    markBudgetAlertPresented,
+    dismissBudgetAlert,
+  } = useFinance();
   const segments = useSegments();
   const systemScheme = useColorScheme();
   const dark = preferences.themeMode === 'system' ? systemScheme === 'dark' : preferences.themeMode === 'dark';
   const palette = usePalette();
+
+  useEffect(() => {
+    void configureNotificationChannels().catch(() => undefined);
+    const initial = Notifications.getLastNotificationResponse();
+    if (initial?.notification) {
+      handleNotificationNavigation(initial.notification.request.content.data);
+      void Notifications.clearLastNotificationResponse();
+    }
+    const subscription = Notifications.addNotificationResponseReceivedListener((response) => {
+      handleNotificationNavigation(response.notification.request.content.data);
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!ready) return;
+    const today = localDateKey(new Date());
+    const hasExpenseToday = expenses.some((expense) => localDateKey(expense.occurredAt) === today);
+    const hasZeroSpendToday = zeroSpendDays.includes(today);
+    void reconcileDailyCheckInNotification(
+      preferences.dailyCheckInEnabled,
+      preferences.dailyCheckInHour,
+      preferences.dailyCheckInMinute,
+      hasExpenseToday || hasZeroSpendToday
+    ).catch(() => undefined);
+  }, [ready, preferences.dailyCheckInEnabled, preferences.dailyCheckInHour, preferences.dailyCheckInMinute, expenses, zeroSpendDays]);
+
+  useEffect(() => {
+    if (!ready || !budgetAlert || !preferences.inAppBudgetAlertsEnabled) return;
+    const currentRoute = segments[0] as string | undefined;
+    const unsuitable = new Set([
+      'onboarding',
+      'add',
+      'edit',
+      'income-edit',
+      'goal-create',
+      'goal-add',
+      'goal-edit',
+      'goal-withdraw',
+      'restore',
+    ]);
+    if (unsuitable.has(currentRoute ?? '')) return;
+    void markBudgetAlertPresented(budgetAlert.eventId).catch((markError) => {
+      console.error('Could not persist budget alert presentation state.', markError);
+    });
+  }, [ready, segments, budgetAlert, preferences.inAppBudgetAlertsEnabled, markBudgetAlertPresented]);
 
   useEffect(() => {
     if (ready) {
@@ -99,6 +168,21 @@ function RootNavigator() {
   if (preferences.onboarded && currentRoute === 'onboarding') {
     return <Redirect href="/" />;
   }
+
+  const unsuitableAlertRoutes = new Set([
+    'onboarding',
+    'add',
+    'edit',
+    'income-edit',
+    'goal-create',
+    'goal-add',
+    'goal-edit',
+    'goal-withdraw',
+    'restore',
+  ]);
+  const canShowBudgetAlert =
+    preferences.inAppBudgetAlertsEnabled &&
+    !unsuitableAlertRoutes.has(currentRoute ?? '');
 
   return (
     <ThemeProvider value={navigationTheme}>
@@ -184,6 +268,18 @@ function RootNavigator() {
           }}
         />
       </Stack>
+      {canShowBudgetAlert && budgetAlert ? (
+        <BudgetAlertModal
+          alert={budgetAlert}
+          onDismiss={() => {
+            void dismissBudgetAlert();
+          }}
+          onReview={() => {
+            void dismissBudgetAlert();
+            router.push('/');
+          }}
+        />
+      ) : null}
     </ThemeProvider>
   );
 }
