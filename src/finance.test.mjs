@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allowanceProgress,
+  budgetAlertSeverity,
+  budgetThresholdCrossing,
   applyGoalBalanceChange,
   buildActivityRecords,
   calculateBudgetSummary,
@@ -35,6 +37,170 @@ import {
   validateExpense,
   weeklySpendTrend,
 } from './finance.mjs';
+import { detectBudgetAlertTransition } from './budget-alerts.mjs';
+
+test('detects exact and negative budget thresholds and prioritizes the highest crossing', () => {
+  assert.equal(budgetAlertSeverity(2000, 10000), 'low');
+  assert.equal(budgetAlertSeverity(1999, 10000), 'low');
+  assert.equal(budgetAlertSeverity(1000, 10000), 'critical');
+  assert.equal(budgetAlertSeverity(999, 10000), 'critical');
+  assert.equal(budgetAlertSeverity(0, 10000), 'exhausted');
+  assert.equal(budgetAlertSeverity(-500, 10000), 'exhausted');
+  assert.equal(budgetThresholdCrossing(3000, -500, 10000), 'exhausted');
+  assert.equal(budgetThresholdCrossing(1500, 900, 10000), 'critical');
+  assert.equal(budgetThresholdCrossing(2500, 1500, 10000), 'low');
+  assert.equal(budgetThresholdCrossing(1500, 2000, 10000), null);
+});
+
+test('exhaustion transitions re-arm after recovery and do not repeat while exhausted', () => {
+  const state = (availableMinor) => ({
+    mode: 'no_cycle',
+    episodeId: 'no-cycle',
+    availableMinor,
+    denominatorMinor: 10_000,
+  });
+  assert.equal(detectBudgetAlertTransition(state(10_000), state(5_000)), null);
+  assert.equal(detectBudgetAlertTransition(state(5_000), state(0))?.threshold, 'exhausted');
+  assert.equal(detectBudgetAlertTransition(state(0), state(-500)), null);
+  assert.deepEqual(detectBudgetAlertTransition(state(-500), state(1)), {
+    threshold: null,
+    exhausted: false,
+    recovered: true,
+  });
+  assert.equal(detectBudgetAlertTransition(state(1), state(-1))?.threshold, 'exhausted');
+  assert.equal(detectBudgetAlertTransition(state(-1), state(-2)), null);
+});
+
+test('Monthly Cycle exhaustion transitions use the authoritative income, expense, and savings summary', () => {
+  const start = new Date(2026, 10, 1);
+  const through = new Date(2026, 10, 28);
+  const snapshot = ({ expenses = [], incomes = [], savingsReservedMinor = 0 }) => {
+    const expenseMinor = sumExpenses(expenses, start, through);
+    const summary = calculateBudgetSummary({
+      allowanceMinor: 10_000,
+      incomes,
+      cycleStartDate: start,
+      cycleThroughDate: through,
+      expenseMinor,
+      savingsReservedMinor,
+    });
+    return {
+      mode: 'monthly_cycle',
+      episodeId: `monthly-${localDateKey(start)}`,
+      availableMinor: summary.adjustedCycleBudgetMinor - summary.expenseMinor - summary.savingsReservedMinor,
+      denominatorMinor: summary.adjustedCycleBudgetMinor,
+    };
+  };
+
+  const positive = snapshot({
+    expenses: [{ amountMinor: 9_000, occurredAt: '2026-11-12T12:00:00.000Z' }],
+    incomes: [{ amountMinor: 1_000, source: 'Scholarship', occurredAt: '2026-11-15T12:00:00.000Z' }],
+  });
+  const exhaustedByExpenseEdit = snapshot({
+    expenses: [{ amountMinor: 12_000, occurredAt: '2026-11-12T12:00:00.000Z' }],
+    incomes: [{ amountMinor: 1_000, source: 'Scholarship', occurredAt: '2026-11-15T12:00:00.000Z' }],
+  });
+  assert.equal(positive.availableMinor, 2_000);
+  assert.equal(detectBudgetAlertTransition(positive, exhaustedByExpenseEdit)?.threshold, 'exhausted');
+  assert.equal(detectBudgetAlertTransition(exhaustedByExpenseEdit, snapshot({
+    expenses: [{ amountMinor: 9_000, occurredAt: '2026-11-12T12:00:00.000Z' }],
+    incomes: [{ amountMinor: 1_000, source: 'Scholarship', occurredAt: '2026-11-15T12:00:00.000Z' }],
+  }))?.recovered, true);
+
+  const exhaustedBySavingsAllocation = snapshot({ savingsReservedMinor: 10_000 });
+  const exhaustedBySavingsEdit = snapshot({ savingsReservedMinor: 11_000 });
+  assert.equal(exhaustedBySavingsAllocation.availableMinor, 0);
+  assert.equal(detectBudgetAlertTransition(snapshot({ savingsReservedMinor: 9_000 }), exhaustedBySavingsEdit)?.threshold, 'exhausted');
+  assert.equal(detectBudgetAlertTransition(positive, snapshot({
+    expenses: [{ amountMinor: 9_500, occurredAt: '2026-11-12T12:00:00.000Z' }],
+    incomes: [
+      { amountMinor: 1_000, source: 'Allowance', occurredAt: '2026-11-15T12:00:00.000Z' },
+      { amountMinor: 1_000, source: 'Freelance', occurredAt: '2026-11-16T12:00:00.000Z' },
+    ],
+  })), null);
+});
+
+test('No Fixed Cycle mutations use the authoritative ledger and re-arm on income or savings withdrawals', () => {
+  const snapshot = ({ expenses = [], incomes = [], goalTransactions = [] }) => {
+    const summary = calculateNoCycleSummary({
+      openingBalanceMinor: 10_000,
+      expensesThroughId: 0,
+      incomesThroughId: 0,
+      goalTransactionsThroughId: 0,
+      expenses,
+      incomes,
+      goalTransactions,
+    });
+    return {
+      mode: 'no_cycle',
+      episodeId: 'no-cycle',
+      availableMinor: summary.availableMinor,
+      denominatorMinor: Math.max(
+        0,
+        summary.openingBalanceMinor + summary.incomeMinor + summary.savingsWithdrawnMinor - summary.savingsAllocatedMinor
+      ),
+    };
+  };
+
+  const positive = snapshot({ expenses: [{ id: 1, amountMinor: 9_000 }] });
+  const exhausted = snapshot({ expenses: [{ id: 1, amountMinor: 11_000 }] });
+  const restoredByIncomeAddition = snapshot({
+    expenses: [{ id: 1, amountMinor: 11_000 }],
+    incomes: [{ id: 1, amountMinor: 2_000, source: 'Part-time work' }],
+  });
+  assert.equal(detectBudgetAlertTransition(positive, exhausted)?.threshold, 'exhausted');
+  assert.equal(detectBudgetAlertTransition(exhausted, restoredByIncomeAddition)?.recovered, true);
+  assert.equal(detectBudgetAlertTransition(restoredByIncomeAddition, exhausted)?.threshold, 'exhausted');
+
+  const beforeWithdrawal = snapshot({
+    goalTransactions: [{ id: 1, amountMinor: 11_000, kind: 'deposit' }],
+  });
+  const afterWithdrawal = snapshot({
+    goalTransactions: [
+      { id: 1, amountMinor: 11_000, kind: 'deposit' },
+      { id: 2, amountMinor: 2_000, kind: 'withdrawal' },
+    ],
+  });
+  assert.equal(detectBudgetAlertTransition(beforeWithdrawal, afterWithdrawal)?.recovered, true);
+});
+
+test('bulk changes are evaluated as one committed balance and cycle changes do not cross-trigger', () => {
+  const state = (mode, episodeId, availableMinor) => ({
+    mode,
+    episodeId,
+    availableMinor,
+    denominatorMinor: 10_000,
+  });
+  assert.equal(detectBudgetAlertTransition(state('no_cycle', 'no-cycle', -1), state('no_cycle', 'no-cycle', 2_000))?.recovered, true);
+  assert.equal(detectBudgetAlertTransition(state('monthly_cycle', 'monthly-2026-11-01', 1), state('monthly_cycle', 'monthly-2026-12-01', -1)), null);
+});
+
+test('historical Monthly Cycle records and an already-exhausted restart do not fabricate new transitions', () => {
+  const start = new Date(2026, 10, 5);
+  const currentCycle = (expenses, cycleStartDate = start) => {
+    const summary = calculateBudgetSummary({
+      allowanceMinor: 10_000,
+      cycleStartDate,
+      cycleThroughDate: new Date(2026, 10, 28),
+      expenseMinor: sumExpenses(expenses, cycleStartDate, new Date(2026, 10, 28)),
+    });
+    return {
+      mode: 'monthly_cycle',
+      episodeId: `monthly-${localDateKey(cycleStartDate)}`,
+      availableMinor: summary.adjustedCycleBudgetMinor - summary.expenseMinor - summary.savingsReservedMinor,
+      denominatorMinor: summary.adjustedCycleBudgetMinor,
+    };
+  };
+  const historicalExpense = [{ id: 1, amountMinor: 12_000, occurredAt: '2026-11-04T12:00:00.000Z' }];
+  const current = currentCycle(historicalExpense);
+  assert.equal(current.availableMinor, 10_000);
+  assert.equal(detectBudgetAlertTransition(current, current), null);
+
+  const exhausted = { ...current, availableMinor: -1 };
+  assert.equal(detectBudgetAlertTransition(exhausted, exhausted), null);
+  const nextCycleStart = new Date(2026, 11, 5);
+  assert.equal(detectBudgetAlertTransition(exhausted, currentCycle([], nextCycleStart)), null);
+});
 
 test('converts currency to integer minor units without floating point drift', () => {
   assert.equal(toMinorUnits(12.34), 1234);

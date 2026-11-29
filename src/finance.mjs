@@ -86,6 +86,37 @@ export function remainingAllowance(allowanceMinor, spentMinor) {
   return Math.max(0, Math.round(allowanceMinor) - Math.round(spentMinor));
 }
 
+export const BUDGET_ALERT_THRESHOLDS = Object.freeze({
+  LOW: 20,
+  CRITICAL: 10,
+  EXHAUSTED: 0,
+});
+
+export function budgetThresholdMinor(denominatorMinor, remainingPercent) {
+  const denominator = Math.max(0, Number(denominatorMinor) || 0);
+  return Math.floor((denominator * remainingPercent) / 100);
+}
+
+export function budgetAlertSeverity(availableMinor, denominatorMinor) {
+  const available = Number(availableMinor) || 0;
+  const denominator = Math.max(0, Number(denominatorMinor) || 0);
+  if (denominator <= 0) return available <= 0 ? 'exhausted' : null;
+  if (available <= 0) return 'exhausted';
+  if (available * 10 <= denominator) return 'critical';
+  if (available * 5 <= denominator) return 'low';
+  return null;
+}
+
+export function budgetThresholdCrossing(previousAvailableMinor, availableMinor, denominatorMinor) {
+  const previousSeverity = budgetAlertSeverity(previousAvailableMinor, denominatorMinor);
+  const nextSeverity = budgetAlertSeverity(availableMinor, denominatorMinor);
+  const severityRank = { low: 1, critical: 2, exhausted: 3 };
+  if (!nextSeverity) return null;
+  if (!previousSeverity) return nextSeverity;
+  if (severityRank[nextSeverity] > severityRank[previousSeverity]) return nextSeverity;
+  return null;
+}
+
 export const CYCLE_BUDGET_TOP_UP_SOURCE = 'Allowance';
 
 function sumCycleIncomeTopUps(incomes, cycleStartDate, cycleThroughDate) {

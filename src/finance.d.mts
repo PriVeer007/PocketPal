@@ -10,6 +10,13 @@ export function isNoCycleBudgetActive(
 ): boolean;
 export function normalizeTransactionDescription(value: string | null | undefined, fallback: string): string;
 export function remainingAllowance(allowanceMinor: number, spentMinor: number): number;
+export function budgetThresholdMinor(denominatorMinor: number, remainingPercent: number): number;
+export function budgetAlertSeverity(availableMinor: number, denominatorMinor: number): 'low' | 'critical' | 'exhausted' | null;
+export function budgetThresholdCrossing(
+  previousAvailableMinor: number,
+  availableMinor: number,
+  denominatorMinor: number
+): 'low' | 'critical' | 'exhausted' | null;
 export const CYCLE_BUDGET_TOP_UP_SOURCE: 'Allowance';
 export function calculateBudgetSummary(params: {
   allowanceMinor?: number;

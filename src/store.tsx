@@ -7,12 +7,15 @@ import {
   cycleStart,
   generateBackupJSON,
   isNoCycleBudgetActive,
+  localDateKey,
   normalizeTransactionDescription,
   nextCycleStart,
   reconcileGoalBalances,
   sumExpenses,
   validateBackupPayload,
 } from '@/finance.mjs';
+import { detectBudgetAlertTransition } from '@/budget-alerts.mjs';
+import { getNotificationPermissionStatus, scheduleBudgetThresholdNotification } from '@/notifications';
 
 export type Category = 'Food' | 'Transport' | 'Study' | 'Social' | 'Shopping' | 'Other';
 export type Reflection = 'Planned' | 'Spontaneous' | 'Needed' | 'Just wanted it';
@@ -71,6 +74,11 @@ export type Preferences = {
   themeMode: 'system' | 'light' | 'dark';
   pacingMode: PacingMode;
   onboarded: boolean;
+  budgetNotificationsEnabled: boolean;
+  inAppBudgetAlertsEnabled: boolean;
+  dailyCheckInEnabled: boolean;
+  dailyCheckInHour: number;
+  dailyCheckInMinute: number;
 };
 
 export const CATEGORIES: readonly Category[] = ['Food', 'Transport', 'Study', 'Social', 'Shopping', 'Other'] as const;
@@ -98,6 +106,11 @@ const DEFAULT_PREFERENCES: Preferences = {
   themeMode: 'system',
   pacingMode: 'adaptive',
   onboarded: false,
+  budgetNotificationsEnabled: true,
+  inAppBudgetAlertsEnabled: true,
+  dailyCheckInEnabled: false,
+  dailyCheckInHour: 20,
+  dailyCheckInMinute: 0,
 };
 
 type StoredBudgetPreferences = {
@@ -168,7 +181,7 @@ async function calculateStoredAvailableBalance(
   }));
 
   if (noCycleActive) {
-    return calculateNoCycleSummary({
+    const summary = calculateNoCycleSummary({
       openingBalanceMinor: preferences.no_cycle_opening_balance_minor,
       expensesThroughId: preferences.no_cycle_expenses_through_id,
       incomesThroughId: preferences.no_cycle_incomes_through_id,
@@ -176,7 +189,20 @@ async function calculateStoredAvailableBalance(
       expenses,
       incomes,
       goalTransactions,
-    }).availableMinor;
+    });
+    return {
+      availableMinor: summary.availableMinor,
+      denominatorMinor: Math.max(
+        0,
+        summary.openingBalanceMinor +
+          summary.incomeMinor +
+          summary.savingsWithdrawnMinor -
+          summary.savingsAllocatedMinor
+      ),
+      mode: 'no_cycle' as const,
+      episodeId: 'no-cycle',
+      periodLabel: 'Current balance',
+    };
   }
 
   const activeGoals = goals.filter((goal) => goal.deleted_at === null);
@@ -186,14 +212,55 @@ async function calculateStoredAvailableBalance(
     0
   );
   const start = cycleStart(now, Math.min(28, Math.max(1, preferences.cycle_start_day)));
-  return calculateBudgetSummary({
+  const summary = calculateBudgetSummary({
     allowanceMinor: preferences.allowance_minor,
     incomes,
     cycleStartDate: start,
     cycleThroughDate: now,
     expenseMinor: sumExpenses(expenses, start, now),
     savingsReservedMinor,
-  }).availableMinor;
+  });
+  return {
+    availableMinor: summary.adjustedCycleBudgetMinor - summary.expenseMinor - summary.savingsReservedMinor,
+    denominatorMinor: Math.max(0, summary.adjustedCycleBudgetMinor),
+    mode: 'monthly_cycle' as const,
+    episodeId: `monthly-${localDateKey(start)}`,
+    periodLabel: `${start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} cycle`,
+  };
+}
+
+async function readStoredBudgetSnapshot(db: SQLiteDatabase, now = new Date()) {
+  const preferences = await db.getFirstAsync<{
+    allowance_minor: number;
+    cycle_start_day: number;
+    budgeting_mode: string;
+    no_cycle_opening_balance_minor: number;
+    no_cycle_expenses_through_id: number;
+    no_cycle_incomes_through_id: number;
+    no_cycle_goal_transactions_through_id: number;
+    monthly_effective_at: string | null;
+    currency: string;
+  }>(`
+    SELECT allowance_minor, cycle_start_day, budgeting_mode,
+      no_cycle_opening_balance_minor, no_cycle_expenses_through_id,
+      no_cycle_incomes_through_id, no_cycle_goal_transactions_through_id,
+      monthly_effective_at, currency
+    FROM preferences WHERE id=1
+  `);
+  if (!preferences) throw new Error('Budget preferences could not be loaded.');
+  const noCycleActive = isNoCycleBudgetActive(
+    {
+      budgetingMode: preferences.budgeting_mode === 'no_cycle' ? 'no_cycle' : 'monthly_cycle',
+      monthlyEffectiveAt: preferences.monthly_effective_at,
+    },
+    now
+  );
+  const calculated = await calculateStoredAvailableBalance(db, preferences, now, noCycleActive);
+  return {
+    ...calculated,
+    mode: noCycleActive ? 'no_cycle' as const : 'monthly_cycle' as const,
+    currency: preferences.currency,
+  };
 }
 
 async function adjustNoCycleOpeningBalance(
@@ -511,6 +578,83 @@ export async function migrateDatabase(db: SQLiteDatabase) {
       `);
     });
   }
+
+  const v11Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v11Result?.user_version ?? 0) < 11) {
+    await db.withTransactionAsync(async () => {
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(preferences)');
+      const names = new Set(columns.map((column) => column.name));
+      const alertColumns: [string, string][] = [
+        ['budget_notifications_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+        ['in_app_budget_alerts_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+        ['daily_check_in_enabled', 'INTEGER NOT NULL DEFAULT 0'],
+        ['daily_check_in_hour', 'INTEGER NOT NULL DEFAULT 20'],
+        ['daily_check_in_minute', 'INTEGER NOT NULL DEFAULT 0'],
+        ['no_cycle_alert_episode', 'INTEGER NOT NULL DEFAULT 0'],
+      ];
+      for (const [name, definition] of alertColumns) {
+        if (!names.has(name)) {
+          await db.execAsync(`ALTER TABLE preferences ADD COLUMN ${name} ${definition}`);
+        }
+      }
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS budget_alert_events (
+          episode_id TEXT NOT NULL,
+          threshold TEXT NOT NULL,
+          detected_at TEXT NOT NULL,
+          presented_at TEXT,
+          dismissed_at TEXT,
+          notification_sent_at TEXT,
+          PRIMARY KEY (episode_id, threshold)
+        );
+        CREATE TABLE IF NOT EXISTS budget_alert_queue (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          episode_id TEXT NOT NULL,
+          threshold TEXT NOT NULL,
+          balance_minor INTEGER NOT NULL,
+          currency TEXT NOT NULL,
+          mode TEXT NOT NULL,
+          period_label TEXT NOT NULL,
+          detected_at TEXT NOT NULL,
+          UNIQUE(episode_id, threshold)
+        );
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (11, datetime('now'));
+        PRAGMA user_version = 11;
+      `);
+    });
+  }
+
+  const v12Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v12Result?.user_version ?? 0) < 12) {
+    await db.withTransactionAsync(async () => {
+      await db.execAsync(`
+        CREATE TABLE IF NOT EXISTS budget_alert_monitor (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          mode TEXT NOT NULL,
+          episode_id TEXT NOT NULL,
+          is_exhausted INTEGER NOT NULL CHECK (is_exhausted IN (0, 1)),
+          event_sequence INTEGER NOT NULL DEFAULT 0,
+          last_balance_minor INTEGER NOT NULL,
+          updated_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS budget_alert_events_v2 (
+          event_id TEXT PRIMARY KEY NOT NULL,
+          mode TEXT NOT NULL,
+          episode_id TEXT NOT NULL,
+          threshold TEXT NOT NULL,
+          balance_minor INTEGER NOT NULL,
+          currency TEXT NOT NULL,
+          period_label TEXT NOT NULL,
+          detected_at TEXT NOT NULL,
+          presented_at TEXT,
+          dismissed_at TEXT,
+          notification_sent_at TEXT
+        );
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (12, datetime('now'));
+        PRAGMA user_version = 12;
+      `);
+    });
+  }
 }
 
 export type ExpenseInput = Omit<Expense, 'id'>;
@@ -545,7 +689,22 @@ type Store = {
   removeZeroSpendDay: (dateKey: string) => Promise<void>;
   resetAllData: () => Promise<void>;
   restoreBackup: (jsonString: string) => Promise<void>;
+  budgetAlert: BudgetAlert | null;
+  markBudgetAlertPresented: (eventId: string) => Promise<void>;
+  dismissBudgetAlert: () => Promise<void>;
 };
+
+export type BudgetAlert = {
+  eventId: string;
+  episodeId: string;
+  threshold: 'low' | 'critical' | 'exhausted';
+  balanceMinor: number;
+  currency: string;
+  mode: 'Monthly Cycle' | 'No Fixed Cycle';
+  periodLabel: string;
+};
+
+type StoredBudgetSnapshot = Awaited<ReturnType<typeof readStoredBudgetSnapshot>>;
 
 const StoreContext = createContext<Store | null>(null);
 
@@ -571,6 +730,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   const incomeDeleteLocks = useRef(new Set<number>());
   const [budgets, setBudgets] = useState<Record<string, number>>({});
   const [zeroSpendDays, setZeroSpendDays] = useState<string[]>([]);
+  const [budgetAlert, setBudgetAlert] = useState<BudgetAlert | null>(null);
+  const restoreInProgressRef = useRef(false);
+  const budgetMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
 
   const refresh = useCallback(async () => {
     try {
@@ -589,6 +751,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           theme_mode: 'system' | 'light' | 'dark';
           pacing_mode?: 'adaptive' | 'fixed';
           onboarded: number;
+          budget_notifications_enabled?: number;
+          in_app_budget_alerts_enabled?: number;
+          daily_check_in_enabled?: number;
+          daily_check_in_hour?: number;
+          daily_check_in_minute?: number;
         }>('SELECT * FROM preferences WHERE id = 1'),
         db.getAllAsync<{
           id: number;
@@ -644,6 +811,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           themeMode: pref.theme_mode,
           pacingMode: pref.pacing_mode === 'fixed' ? 'fixed' : 'adaptive',
           onboarded: Boolean(pref.onboarded),
+          budgetNotificationsEnabled: pref.budget_notifications_enabled !== 0,
+          inAppBudgetAlertsEnabled: pref.in_app_budget_alerts_enabled !== 0,
+          dailyCheckInEnabled: Boolean(pref.daily_check_in_enabled),
+          dailyCheckInHour: Math.min(23, Math.max(0, Number(pref.daily_check_in_hour ?? 20))),
+          dailyCheckInMinute: Math.min(59, Math.max(0, Number(pref.daily_check_in_minute ?? 0))),
         });
       }
       setExpenses(
@@ -711,8 +883,294 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
     });
   }, [refresh]);
 
+  const loadNextBudgetAlert = useCallback(async (snapshot?: StoredBudgetSnapshot) => {
+    const current = snapshot ?? await readStoredBudgetSnapshot(db);
+    const pending = await db.getAllAsync<{
+      event_id: string;
+      mode: 'monthly_cycle' | 'no_cycle';
+      episode_id: string;
+      threshold: 'low' | 'critical' | 'exhausted';
+      currency: string;
+      period_label: string;
+    }>(`
+      SELECT event_id, mode, episode_id, threshold, currency, period_label
+      FROM budget_alert_events_v2
+      WHERE presented_at IS NULL
+      ORDER BY CASE threshold
+        WHEN 'exhausted' THEN 3
+        WHEN 'critical' THEN 2
+        ELSE 1
+      END DESC, detected_at ASC
+    `);
+    const severityRank = { low: 1, critical: 2, exhausted: 3 };
+    for (const event of pending) {
+      const currentSeverity =
+        current.availableMinor <= 0
+          ? 'exhausted'
+          : current.denominatorMinor > 0 && current.availableMinor * 10 <= current.denominatorMinor
+          ? 'critical'
+          : current.denominatorMinor > 0 && current.availableMinor * 5 <= current.denominatorMinor
+          ? 'low'
+          : null;
+      if (
+        event.mode !== current.mode ||
+        event.episode_id !== current.episodeId ||
+        !currentSeverity ||
+        severityRank[currentSeverity] < severityRank[event.threshold]
+      ) {
+        await db.runAsync(
+          'UPDATE budget_alert_events_v2 SET presented_at=?, dismissed_at=? WHERE event_id=? AND presented_at IS NULL',
+          new Date().toISOString(),
+          new Date().toISOString(),
+          event.event_id
+        );
+        continue;
+      }
+      setBudgetAlert({
+        eventId: event.event_id,
+        episodeId: event.episode_id,
+        threshold: event.threshold,
+        balanceMinor: current.availableMinor,
+        currency: event.currency,
+        mode: current.mode === 'no_cycle' ? 'No Fixed Cycle' : 'Monthly Cycle',
+        periodLabel: event.period_label,
+      });
+      return;
+    }
+    setBudgetAlert(null);
+  }, [db]);
+
+  const reconcileBudgetAlertQueue = useCallback(async (snapshot: StoredBudgetSnapshot) => {
+    if (budgetAlert) {
+      const currentSeverity =
+        snapshot.availableMinor <= 0
+          ? 'exhausted'
+          : snapshot.denominatorMinor > 0 && snapshot.availableMinor * 10 <= snapshot.denominatorMinor
+          ? 'critical'
+          : snapshot.denominatorMinor > 0 && snapshot.availableMinor * 5 <= snapshot.denominatorMinor
+          ? 'low'
+          : null;
+      const severityRank = { low: 1, critical: 2, exhausted: 3 };
+      if (
+        snapshot.mode === (budgetAlert.mode === 'No Fixed Cycle' ? 'no_cycle' : 'monthly_cycle') &&
+        snapshot.episodeId === budgetAlert.episodeId &&
+        currentSeverity &&
+        severityRank[currentSeverity] >= severityRank[budgetAlert.threshold]
+      ) {
+        setBudgetAlert((current) => current ? { ...current, balanceMinor: snapshot.availableMinor } : current);
+        return;
+      }
+      const staleAt = new Date().toISOString();
+      await db.runAsync(
+        'UPDATE budget_alert_events_v2 SET presented_at=COALESCE(presented_at, ?), dismissed_at=COALESCE(dismissed_at, ?) WHERE event_id=?',
+        staleAt,
+        staleAt,
+        budgetAlert.eventId
+      );
+      setBudgetAlert(null);
+    }
+    await loadNextBudgetAlert(snapshot);
+  }, [budgetAlert, db, loadNextBudgetAlert]);
+
+  const initializeBudgetMonitor = useCallback(async () => {
+    const snapshot = await readStoredBudgetSnapshot(db);
+    const state = await db.getFirstAsync<{
+      mode: string;
+      episode_id: string;
+      event_sequence: number;
+    }>('SELECT mode, episode_id, event_sequence FROM budget_alert_monitor WHERE id=1');
+    await db.withTransactionAsync(async () => {
+      if (!state || state.mode !== snapshot.mode || state.episode_id !== snapshot.episodeId) {
+        await db.runAsync(
+          `INSERT INTO budget_alert_monitor
+           (id, mode, episode_id, is_exhausted, event_sequence, last_balance_minor, updated_at)
+           VALUES (1, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, episode_id=excluded.episode_id,
+             is_exhausted=excluded.is_exhausted, last_balance_minor=excluded.last_balance_minor,
+             updated_at=excluded.updated_at`,
+          snapshot.mode,
+          snapshot.episodeId,
+          Number(snapshot.availableMinor <= 0),
+          0,
+          snapshot.availableMinor,
+          new Date().toISOString()
+        );
+        await db.runAsync(
+          'UPDATE budget_alert_events_v2 SET presented_at=?, dismissed_at=? WHERE presented_at IS NULL',
+          new Date().toISOString(),
+          new Date().toISOString()
+        );
+      } else {
+        await db.runAsync(
+          `UPDATE budget_alert_monitor SET is_exhausted=?, last_balance_minor=?, updated_at=? WHERE id=1`,
+          Number(snapshot.availableMinor <= 0),
+          snapshot.availableMinor,
+          new Date().toISOString()
+        );
+      }
+    });
+    await loadNextBudgetAlert(snapshot);
+  }, [db, loadNextBudgetAlert]);
+
+  const resetBudgetAlertBaseline = useCallback(async () => {
+    const now = new Date().toISOString();
+    await db.runAsync(
+      'UPDATE budget_alert_events_v2 SET presented_at=COALESCE(presented_at, ?), dismissed_at=COALESCE(dismissed_at, ?) WHERE presented_at IS NULL',
+      now,
+      now
+    );
+    setBudgetAlert(null);
+    await initializeBudgetMonitor();
+  }, [db, initializeBudgetMonitor]);
+
+  const runMonitoredMutation = useCallback(async <T,>(operation: () => Promise<T>): Promise<T> => {
+    const previousOperation = budgetMutationQueueRef.current;
+    let releaseOperation!: () => void;
+    budgetMutationQueueRef.current = new Promise<void>((resolve) => {
+      releaseOperation = resolve;
+    });
+    await previousOperation;
+    try {
+      if (restoreInProgressRef.current) return await operation();
+      const before = await readStoredBudgetSnapshot(db);
+      const monitor = await db.getFirstAsync<{ mode: string; episode_id: string }>(
+        'SELECT mode, episode_id FROM budget_alert_monitor WHERE id=1'
+      );
+      if (!monitor || monitor.mode !== before.mode || monitor.episode_id !== before.episodeId) {
+        await initializeBudgetMonitor();
+      }
+
+      const result = await operation();
+      const after = await readStoredBudgetSnapshot(db);
+      const transition = detectBudgetAlertTransition(before, after);
+      let event: BudgetAlert | null = null;
+      let createdEventId: string | null = null;
+      if (before.mode === after.mode && before.episodeId === after.episodeId) {
+        const current = await db.getFirstAsync<{ event_sequence: number }>(
+          'SELECT event_sequence FROM budget_alert_monitor WHERE id=1'
+        );
+        const eventSequence =
+          Number(current?.event_sequence ?? 0) + (transition?.threshold ? 1 : 0);
+        createdEventId = transition?.threshold
+          ? `budget-${after.mode}-${encodeURIComponent(after.episodeId)}-${eventSequence}-${Date.now()}`
+          : null;
+        await db.withTransactionAsync(async () => {
+          await db.runAsync(
+            `UPDATE budget_alert_monitor SET is_exhausted=?, event_sequence=?,
+              last_balance_minor=?, updated_at=? WHERE id=1`,
+            Number(after.availableMinor <= 0),
+            eventSequence,
+            after.availableMinor,
+            new Date().toISOString()
+          );
+          if (transition?.threshold && createdEventId) {
+            const detectedAt = new Date().toISOString();
+            await db.runAsync(
+              `INSERT INTO budget_alert_events_v2
+               (event_id, mode, episode_id, threshold, balance_minor, currency, period_label, detected_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+              createdEventId,
+              after.mode,
+              after.episodeId,
+              transition.threshold,
+              after.availableMinor,
+              after.currency,
+              after.periodLabel,
+              detectedAt
+            );
+          }
+          if (transition?.recovered) {
+            await db.runAsync(
+              `UPDATE budget_alert_events_v2
+               SET presented_at=?, dismissed_at=?
+               WHERE mode=? AND episode_id=? AND presented_at IS NULL`,
+              new Date().toISOString(),
+              new Date().toISOString(),
+              after.mode,
+              after.episodeId
+            );
+          }
+        });
+        if (transition?.threshold && createdEventId) {
+          event = {
+            eventId: createdEventId,
+            episodeId: after.episodeId,
+            threshold: transition.threshold,
+            balanceMinor: after.availableMinor,
+            currency: after.currency,
+            mode: after.mode === 'no_cycle' ? 'No Fixed Cycle' : 'Monthly Cycle',
+            periodLabel: after.periodLabel,
+          };
+        }
+      } else {
+        await initializeBudgetMonitor();
+      }
+
+      if (preferences.inAppBudgetAlertsEnabled) {
+        await reconcileBudgetAlertQueue(after);
+      }
+      if (event) {
+        if (preferences.budgetNotificationsEnabled) {
+          try {
+            const permission = await getNotificationPermissionStatus();
+            if (permission === 'granted') {
+              await scheduleBudgetThresholdNotification(
+                event.eventId,
+                event.threshold,
+                event.balanceMinor,
+                event.currency
+              );
+              await db.runAsync(
+                'UPDATE budget_alert_events_v2 SET notification_sent_at=? WHERE event_id=?',
+                new Date().toISOString(),
+                event.eventId
+              );
+            }
+          } catch (notificationError) {
+            console.error(`Budget notification delivery failed for event ${event.eventId}.`, notificationError);
+          }
+        }
+      }
+      return result;
+    } finally {
+      releaseOperation();
+    }
+  }, [db, initializeBudgetMonitor, preferences.budgetNotificationsEnabled, preferences.inAppBudgetAlertsEnabled, reconcileBudgetAlertQueue]);
+
+  useEffect(() => {
+    if (!ready) return;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- Loading persisted alert state after database hydration
+    void initializeBudgetMonitor().catch((monitorError) => {
+      setError(monitorError instanceof Error ? `Budget alerts could not be synchronized: ${monitorError.message}` : 'Budget alerts could not be synchronized.');
+    });
+  }, [ready, initializeBudgetMonitor]);
+
+  const markBudgetAlertPresented = useCallback(async (eventId: string) => {
+    await db.runAsync(
+      'UPDATE budget_alert_events_v2 SET presented_at=? WHERE event_id=? AND presented_at IS NULL',
+      new Date().toISOString(),
+      eventId
+    );
+  }, [db]);
+
+  const dismissBudgetAlert = useCallback(async () => {
+    if (!budgetAlert) return;
+    const dismissedAt = new Date().toISOString();
+    await db.runAsync(
+      'UPDATE budget_alert_events_v2 SET presented_at=COALESCE(presented_at, ?), dismissed_at=? WHERE event_id=?',
+      dismissedAt,
+      dismissedAt,
+      budgetAlert.eventId
+    );
+    setBudgetAlert(null);
+    if (preferences.inAppBudgetAlertsEnabled) {
+      await loadNextBudgetAlert();
+    }
+  }, [budgetAlert, db, loadNextBudgetAlert, preferences.inAppBudgetAlertsEnabled]);
+
   const savePreferences = useCallback(
     async (patch: Partial<Preferences>) => {
+      await runMonitoredMutation(async () => {
       const next: Preferences = {
         ...preferences,
         ...patch,
@@ -741,7 +1199,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           const openingBalanceMinor =
             patch.noCycleOpeningBalanceMinor !== undefined
               ? patch.noCycleOpeningBalanceMinor
-              : await calculateStoredAvailableBalance(db, stored, now, currentNoCycleActive);
+              : (await calculateStoredAvailableBalance(db, stored, now, currentNoCycleActive)).availableMinor;
           if (!Number.isSafeInteger(openingBalanceMinor)) {
             throw new Error('The opening balance is outside the supported range.');
           }
@@ -766,7 +1224,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           `UPDATE preferences SET name=?, currency=?, allowance_minor=?, cycle_start_day=?,
             budgeting_mode=?, no_cycle_opening_balance_minor=?, no_cycle_expenses_through_id=?,
             no_cycle_incomes_through_id=?, no_cycle_goal_transactions_through_id=?,
-            monthly_effective_at=?, theme_mode=?, pacing_mode=?, onboarded=? WHERE id=1`,
+            monthly_effective_at=?, theme_mode=?, pacing_mode=?, onboarded=?,
+            budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
+            daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=? WHERE id=1`,
           next.name,
           next.currency,
           next.allowanceMinor,
@@ -779,42 +1239,56 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           next.monthlyEffectiveAt,
           next.themeMode,
           next.pacingMode,
-          Number(next.onboarded)
+          Number(next.onboarded),
+          Number(next.budgetNotificationsEnabled),
+          Number(next.inAppBudgetAlertsEnabled),
+          Number(next.dailyCheckInEnabled),
+          next.dailyCheckInHour,
+          next.dailyCheckInMinute
         );
       });
       setPreferences(next);
+      });
+      if (patch.inAppBudgetAlertsEnabled === true) {
+        await loadNextBudgetAlert();
+      } else if (patch.inAppBudgetAlertsEnabled === false) {
+        setBudgetAlert(null);
+      }
     },
-    [db, preferences]
+    [db, loadNextBudgetAlert, preferences, runMonitoredMutation]
   );
 
   const addExpense = useCallback(
     async (e: ExpenseInput) => {
-      const createdAt = new Date().toISOString();
-      const result = await db.runAsync(
-        'INSERT INTO expenses (amount_minor, title, category, occurred_at, reflection, note, created_at) VALUES (?,?,?,?,?,?,?)',
-        e.amountMinor,
-        normalizeTransactionDescription(e.title, 'Unspecified Expense'),
-        e.category,
-        e.occurredAt,
-        e.reflection,
-        e.note,
-        createdAt
-      );
-      setExpenses((current) =>
-        [{
-          ...e,
-          title: normalizeTransactionDescription(e.title, 'Unspecified Expense'),
-          id: result.lastInsertRowId,
-        }, ...current].sort(
-          (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id
-        )
-      );
+      await runMonitoredMutation(async () => {
+        const createdAt = new Date().toISOString();
+        const result = await db.runAsync(
+          'INSERT INTO expenses (amount_minor, title, category, occurred_at, reflection, note, created_at) VALUES (?,?,?,?,?,?,?)',
+          e.amountMinor,
+          normalizeTransactionDescription(e.title, 'Unspecified Expense'),
+          e.category,
+          e.occurredAt,
+          e.reflection,
+          e.note,
+          createdAt
+        );
+        setExpenses((current) =>
+          [{
+            ...e,
+            title: normalizeTransactionDescription(e.title, 'Unspecified Expense'),
+            id: result.lastInsertRowId,
+          }, ...current].sort(
+            (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id
+          )
+        );
+      });
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const updateExpense = useCallback(
     async (e: Expense) => {
+      await runMonitoredMutation(async () => {
       let adjustedOpeningBalance: number | null = null;
       await db.withTransactionAsync(async () => {
         const previous = await db.getFirstAsync<{ amount_minor: number }>(
@@ -852,12 +1326,14 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           )
           .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id)
       );
+      });
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const removeExpense = useCallback(
     async (id: number) => {
+      await runMonitoredMutation(async () => {
       let adjustedOpeningBalance: number | null = null;
       await db.withTransactionAsync(async () => {
         const previous = await db.getFirstAsync<{ amount_minor: number }>(
@@ -873,12 +1349,14 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         setPreferences((current) => ({ ...current, noCycleOpeningBalanceMinor: openingBalanceAdjustment }));
       }
       setExpenses((current) => current.filter((expense) => expense.id !== id));
+      });
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const addIncome = useCallback(
     async (e: IncomeInput) => {
+      await runMonitoredMutation(async () => {
       const createdAt = new Date().toISOString();
       const result = await db.runAsync(
         'INSERT INTO incomes (amount_minor, title, source, occurred_at, note, created_at) VALUES (?,?,?,?,?,?)',
@@ -894,8 +1372,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           (a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id
         )
       );
+      });
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const removeIncome = useCallback(
@@ -903,6 +1382,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       if (incomeDeleteLocks.current.has(id)) return;
       incomeDeleteLocks.current.add(id);
       try {
+        await runMonitoredMutation(async () => {
         let adjustedOpeningBalance: number | null = null;
         await db.withTransactionAsync(async () => {
           const previous = await db.getFirstAsync<{ amount_minor: number }>(
@@ -918,15 +1398,17 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           setPreferences((current) => ({ ...current, noCycleOpeningBalanceMinor: openingBalanceAdjustment }));
         }
         setIncomes((current) => current.filter((income) => income.id !== id));
+        });
       } finally {
         incomeDeleteLocks.current.delete(id);
       }
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const updateIncome = useCallback(
     async (e: Income) => {
+      await runMonitoredMutation(async () => {
       let adjustedOpeningBalance: number | null = null;
       await db.withTransactionAsync(async () => {
         const previous = await db.getFirstAsync<{ amount_minor: number }>(
@@ -967,8 +1449,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           )
           .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id)
       );
+      });
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const saveGoal = useCallback(
@@ -1019,6 +1502,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
       goalOperationLocks.current.add(id);
       try {
+        await runMonitoredMutation(async () => {
         const occurredAt = new Date().toISOString();
         let nextSaved = 0;
         let transactionId = 0;
@@ -1058,11 +1542,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
             ...current,
           ]);
         }
+        });
       } finally {
         goalOperationLocks.current.delete(id);
       }
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const withdrawFromGoal = useCallback(
@@ -1072,6 +1557,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
       goalOperationLocks.current.add(id);
       try {
+        await runMonitoredMutation(async () => {
         const occurredAt = new Date().toISOString();
         let nextSaved = 0;
         let transactionId = 0;
@@ -1111,11 +1597,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
             ...current,
           ]);
         }
+        });
       } finally {
         goalOperationLocks.current.delete(id);
       }
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const removeGoal = useCallback(
@@ -1125,6 +1612,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       }
       goalOperationLocks.current.add(id);
       try {
+        await runMonitoredMutation(async () => {
         const deletedAt = new Date().toISOString();
         let closedGoal: Goal | null = null;
         let closureTransaction: GoalTransaction | null = null;
@@ -1183,11 +1671,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         if (closureTransaction) {
           setGoalTransactions((current) => [closureTransaction as GoalTransaction, ...current]);
         }
+        });
       } finally {
         goalOperationLocks.current.delete(id);
       }
     },
-    [db]
+    [db, runMonitoredMutation]
   );
 
   const saveBudget = useCallback(
@@ -1237,14 +1726,17 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         pacing_mode='adaptive', onboarded=0 WHERE id=1`);
     });
     await refresh();
-  }, [db, refresh]);
+    await resetBudgetAlertBaseline();
+  }, [db, refresh, resetBudgetAlertBaseline]);
 
   const restoreBackup = useCallback(
     async (jsonString: string) => {
+      restoreInProgressRef.current = true;
       let data: unknown;
       try {
         data = JSON.parse(jsonString) as unknown;
       } catch {
+        restoreInProgressRef.current = false;
         throw new Error('Invalid PocketPal backup file.');
       }
 
@@ -1273,7 +1765,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       );
       const currentNoCycleActive =
         isNoCycleBudgetActive(preferences);
-      const currentAvailableBalance = await calculateStoredAvailableBalance(
+      const currentAvailableBalance = (await calculateStoredAvailableBalance(
         db,
         {
           allowance_minor: preferences.allowanceMinor,
@@ -1287,7 +1779,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         },
         new Date(),
         currentNoCycleActive
-      );
+      )).availableMinor;
 
       const applyPayload = async (source: typeof payload) => {
         await db.withTransactionAsync(async () => {
@@ -1432,16 +1924,21 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       try {
         await applyPayload(payload);
         await refresh();
+        await resetBudgetAlertBaseline();
+        restoreInProgressRef.current = false;
       } catch (error) {
         try {
           const previousPayload = JSON.parse(currentSnapshot) as typeof payload;
           await applyPayload(previousPayload);
           await refresh();
+          await resetBudgetAlertBaseline();
         } catch (rollbackError) {
+          restoreInProgressRef.current = false;
           throw new Error(
             `The import failed, and rollback also failed${rollbackError instanceof Error ? `: ${rollbackError.message}` : '.'}`
           );
         }
+        restoreInProgressRef.current = false;
         throw new Error(
           error instanceof Error
             ? `The import failed, and the previous local data was restored. Reason: ${error.message}`
@@ -1449,7 +1946,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [budgets, db, expenses, goalRecords, incomes, preferences, goalTransactions, refresh, zeroSpendDays]
+    [budgets, db, expenses, goalRecords, incomes, preferences, goalTransactions, refresh, resetBudgetAlertBaseline, zeroSpendDays]
   );
 
   const value = useMemo(
@@ -1482,6 +1979,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       removeZeroSpendDay,
       resetAllData,
       restoreBackup,
+      budgetAlert,
+      markBudgetAlertPresented,
+      dismissBudgetAlert,
     }),
     [
       ready,
@@ -1512,6 +2012,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       removeZeroSpendDay,
       resetAllData,
       restoreBackup,
+      budgetAlert,
+      markBudgetAlertPresented,
+      dismissBudgetAlert,
     ]
   );
 
