@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowUpRight,
@@ -17,6 +17,12 @@ import { PacingCalculator } from './components/PacingCalculator';
 import { ReleaseLab } from './components/ReleaseLab';
 import { SpotlightCard } from './components/SpotlightCard';
 import {
+  CategoryChart3D,
+  CycleCoin3D,
+  SqliteVault3D,
+} from './components/ThreeArtifacts';
+import { ThreeDPaperHero } from './components/ThreeDPaperHero';
+import {
   CHANGELOG,
   FAQS,
   GENUINE_REVIEWS,
@@ -25,10 +31,6 @@ import {
   LINKS,
   TECH_STACK,
 } from './data/content';
-
-const Hero3DScene = lazy(() =>
-  import('./components/Hero3DScene').then((m) => ({ default: m.Hero3DScene }))
-);
 
 function HeroFallbackCard() {
   return (
@@ -145,7 +147,7 @@ export default function App() {
               </dl>
             </motion.div>
 
-            {/* Interactive 3D Artifact */}
+            {/* Translucent 3D Paper Glass App UI */}
             <motion.div
               initial={prefersReduced ? false : { opacity: 0, scale: 0.96 }}
               animate={{ opacity: 1, scale: 1 }}
@@ -153,7 +155,7 @@ export default function App() {
               className="min-w-0 lg:col-span-6"
             >
               <Suspense fallback={<HeroFallbackCard />}>
-                <Hero3DScene />
+                <ThreeDPaperHero />
               </Suspense>
             </motion.div>
           </div>
@@ -182,7 +184,83 @@ export default function App() {
           </div>
         </section>
 
-        {/* 3. Interactive "What's New in v1.4.17" Release Lab */}
+        {/* 3. Three Interactive Three.js 3D Artifacts */}
+        <section className="border-b border-border-subtle bg-surface py-16 sm:py-20">
+          <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+            <Reveal>
+              <div className="max-w-2xl">
+                <p className="text-xs font-bold tracking-[0.14em] text-forest uppercase">
+                  Interactive 3D Artifacts
+                </p>
+                <h2 className="mt-2 text-balance text-3xl font-bold tracking-[-0.025em] text-ink sm:text-4xl">
+                  Built around three core pillars
+                </h2>
+                <p className="mt-3 text-pretty text-base text-ink-muted">
+                  Hover or click any 3D artifact below to inspect how PocketPal
+                  balances daily pacing, category insights, and local SQLite privacy.
+                </p>
+              </div>
+            </Reveal>
+
+            <div className="mt-10 grid gap-6 md:grid-cols-3">
+              <Reveal delay={0.04}>
+                <SpotlightCard className="flex flex-col justify-between rounded-2xl border border-border-subtle bg-paper p-6">
+                  <CycleCoin3D />
+                  <div className="mt-4 border-t border-border-subtle pt-4">
+                    <span className="font-mono text-[11px] font-bold tracking-wider text-forest uppercase">
+                      01 · Cycle &amp; Rollover
+                    </span>
+                    <h3 className="mt-1.5 text-lg font-semibold text-ink">
+                      Allowance Gyroscope
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                      Dual cycle rings represent Monthly Cycle and Adaptive
+                      zero-spend rollover working together.
+                    </p>
+                  </div>
+                </SpotlightCard>
+              </Reveal>
+
+              <Reveal delay={0.1}>
+                <SpotlightCard className="flex flex-col justify-between rounded-2xl border border-border-subtle bg-paper p-6">
+                  <CategoryChart3D />
+                  <div className="mt-4 border-t border-border-subtle pt-4">
+                    <span className="font-mono text-[11px] font-bold tracking-wider text-forest uppercase">
+                      02 · Visual Insights
+                    </span>
+                    <h3 className="mt-1.5 text-lg font-semibold text-ink">
+                      Spending Bar Sculpture
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                      Live-animated 3D category bars reflecting Food, Transport,
+                      Study, and Social balance.
+                    </p>
+                  </div>
+                </SpotlightCard>
+              </Reveal>
+
+              <Reveal delay={0.16}>
+                <SpotlightCard className="flex flex-col justify-between rounded-2xl border border-border-subtle bg-paper p-6">
+                  <SqliteVault3D />
+                  <div className="mt-4 border-t border-border-subtle pt-4">
+                    <span className="font-mono text-[11px] font-bold tracking-wider text-forest uppercase">
+                      03 · Local Persistence
+                    </span>
+                    <h3 className="mt-1.5 text-lg font-semibold text-ink">
+                      On-Device SQLite Vault
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-ink-muted">
+                      Faceted crystal core enclosed in a wireframe cage—zero
+                      cloud sync and zero bank logins.
+                    </p>
+                  </div>
+                </SpotlightCard>
+              </Reveal>
+            </div>
+          </div>
+        </section>
+
+        {/* 4. Interactive "What's New in v1.4.17" Release Lab */}
         <ReleaseLab />
 
         {/* 4. Interactive Adaptive vs Fixed Pacing Calculator */}
