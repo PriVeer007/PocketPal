@@ -15,13 +15,16 @@ import {
   CategoryMark,
   Screen,
   Surface,
+  TutorialScrollView,
   ui,
   useAccentForeground,
   usePalette,
+  SpotlightTarget,
 } from '@/components/app-ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CYCLE_BUDGET_TOP_UP_SOURCE, localDateKey, toMinorUnits, validateExpense } from '@/finance.mjs';
 import { CATEGORIES, Category, Reflection, useFinance } from '@/store';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { Spacing } from '@/constants/theme';
 
 const reflections: readonly Reflection[] = ['Planned', 'Spontaneous', 'Needed', 'Just wanted it'] as const;
@@ -33,7 +36,7 @@ export default function AddExpenseScreen() {
   const p = usePalette();
   const onAccent = useAccentForeground();
   const insets = useSafeAreaInsets();
-  const { preferences, addExpense, addIncome, logZeroSpendDay } = useFinance();
+  const { preferences, addExpense, addIncome, logZeroSpendDay, tutorialMode } = useFinance();
   const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
   const submitLock = useRef(false);
 
@@ -79,6 +82,7 @@ export default function AddExpenseScreen() {
           occurredAt: incomeDate.toISOString(),
           note: note.trim().slice(0, 160) || null,
         });
+        if (tutorialMode) markTutorialAction('submit-demo-income');
         router.back();
       } catch {
         setError('Your entry could not be saved. Please try again.');
@@ -146,6 +150,7 @@ export default function AddExpenseScreen() {
         reflection,
         note: note.trim().slice(0, 160) || null,
       });
+      if (tutorialMode) markTutorialAction('submit-demo-expense');
       router.back();
     } catch {
       setError('Your entry could not be saved. Please try again.');
@@ -178,6 +183,7 @@ export default function AddExpenseScreen() {
     >
       <Screen
         scroll={false}
+        tutorialScrollRoute="/add"
         hasBottomNav={false}
         title={entryMode === 'income' ? 'Add Income' : 'Add Spend'}
         action={
@@ -194,9 +200,11 @@ export default function AddExpenseScreen() {
           </Pressable>
         }
       >
-        <ScrollView
+        <TutorialScrollView
+          tutorialScrollRoute="/add"
           ref={scrollRef}
           style={{ flex: 1 }}
+          scrollEnabled={!tutorialMode}
           contentContainerStyle={{
             paddingBottom: Math.max(32, insets.bottom + 24),
             gap: 16,
@@ -206,6 +214,7 @@ export default function AddExpenseScreen() {
           showsVerticalScrollIndicator={false}
         >
           {/* Expense / Income Toggle */}
+          <SpotlightTarget targetId="add-expense-toggle">
           <View style={styles.modeToggleContainer}>
             <View style={[styles.modeToggleRow, { backgroundColor: p.backgroundSelected }]}>
               {(['expense', 'income'] as const).map((mode) => {
@@ -217,6 +226,7 @@ export default function AddExpenseScreen() {
                       setEntryMode(mode);
                       setIsZeroLog(false);
                       setError('');
+                      if (tutorialMode) markTutorialAction(mode === 'income' ? 'select-income' : 'select-expense');
                     }}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
@@ -238,6 +248,7 @@ export default function AddExpenseScreen() {
               })}
             </View>
           </View>
+          </SpotlightTarget>
 
           <View style={{ gap: 4 }}>
             <AppText variant="caption" color={p.textSecondary}>
@@ -246,6 +257,7 @@ export default function AddExpenseScreen() {
           </View>
 
           {/* Quick Date Selector */}
+          <SpotlightTarget targetId="expense-date">
           <View style={{ flexDirection: 'row', gap: Spacing.eight }}>
             {[
               { id: 0 as const, label: 'Today' },
@@ -274,6 +286,7 @@ export default function AddExpenseScreen() {
               );
             })}
           </View>
+          </SpotlightTarget>
 
           {/* Zero-Spend Day Log (for streak) */}
           {entryMode === 'expense' ? (
@@ -309,6 +322,7 @@ export default function AddExpenseScreen() {
           {!isZeroLog ? (
             <>
               {/* Amount Card */}
+              <SpotlightTarget targetId={entryMode === 'income' ? 'income-amount' : 'expense-amount'}>
               <Surface style={{ alignItems: 'center', paddingVertical: Spacing.twenty, gap: Spacing.eight }}>
                 <AppText variant="eyebrow" color={p.textSecondary}>
                   AMOUNT ({preferences.currency})
@@ -322,6 +336,9 @@ export default function AddExpenseScreen() {
                     onChangeText={(value) => {
                       setAmount(value.replace(/[^0-9.]/g, ''));
                       setError('');
+                      if (tutorialMode && Number(value.replace(/,/g,'')) > 0) {
+                        markTutorialAction(entryMode === 'income' ? 'enter-income-amount' : 'enter-expense-amount');
+                      }
                     }}
                     keyboardType="decimal-pad"
                     placeholder="0.00"
@@ -331,6 +348,7 @@ export default function AddExpenseScreen() {
                   />
                 </View>
               </Surface>
+              </SpotlightTarget>
 
               {/* Title Input */}
               <View style={{ gap: 8 }}>
@@ -360,6 +378,7 @@ export default function AddExpenseScreen() {
               </View>
 
               {/* Category Chips */}
+              <SpotlightTarget targetId={entryMode === 'income' ? 'income-source' : 'expense-category'}>
               <View style={{ gap: 8 }}>
                 <AppText variant="captionMedium">
                   {entryMode === 'income' ? 'Source Type' : 'Category'}
@@ -373,6 +392,7 @@ export default function AddExpenseScreen() {
                         onPress={() => {
                           if (entryMode === 'income') setIncomeSource(option as (typeof INCOME_SOURCES)[number]);
                           else setCategory(option as Category);
+                          if (tutorialMode) markTutorialAction(entryMode === 'income' ? 'select-income-source' : 'select-expense-category');
                         }}
                         accessibilityRole="button"
                         accessibilityState={{ selected: active }}
@@ -399,6 +419,7 @@ export default function AddExpenseScreen() {
                   })}
                 </View>
               </View>
+              </SpotlightTarget>
 
               {/* Behavioral Reflection (Collapsible) — expense only */}
               {entryMode === 'expense' ? (
@@ -491,6 +512,7 @@ export default function AddExpenseScreen() {
             </AppText>
           ) : null}
 
+          <SpotlightTarget targetId={entryMode === 'income' ? 'income-submit' : 'expense-submit'}>
           <ActionButton
             label={
               saving
@@ -506,7 +528,8 @@ export default function AddExpenseScreen() {
             }}
             disabled={saving}
           />
-        </ScrollView>
+          </SpotlightTarget>
+        </TutorialScrollView>
       </Screen>
     </KeyboardAvoidingView>
   );

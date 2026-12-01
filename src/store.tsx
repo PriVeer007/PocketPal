@@ -6,20 +6,36 @@ import {
   calculateNoCycleSummary,
   cycleStart,
   generateBackupJSON,
-  isNoCycleBudgetActive,
+  getBudgetModeState,
   localDateKey,
   normalizeTransactionDescription,
   nextCycleStart,
   reconcileGoalBalances,
+  sumReservedSavingsMinor,
   sumExpenses,
   validateBackupPayload,
 } from '@/finance.mjs';
 import { detectBudgetAlertTransition } from '@/budget-alerts.mjs';
 import { getNotificationPermissionStatus, scheduleBudgetThresholdNotification } from '@/notifications';
+import { clearTutorialActions, setActiveTutorialStep, TUTORIAL_STEPS } from '@/tutorial-state-machine.mjs';
+import {
+  addDemoExpense,
+  addDemoGoal,
+  addDemoGoalTransaction,
+  addDemoIncome,
+  createTutorialDemoState,
+  deleteDemoExpense,
+  deleteDemoGoal,
+  deleteDemoIncome,
+  updateDemoExpense,
+  updateDemoGoal,
+  updateDemoIncome,
+} from '@/tutorial-demo.mjs';
 
 export type Category = 'Food' | 'Transport' | 'Study' | 'Social' | 'Shopping' | 'Other';
 export type Reflection = 'Planned' | 'Spontaneous' | 'Needed' | 'Just wanted it';
 export type BudgetingMode = 'monthly_cycle' | 'no_cycle';
+export type TutorialStatus = 'not_started' | 'in_progress' | 'completed' | 'skipped';
 export type Expense = {
   id: number;
   amountMinor: number;
@@ -74,6 +90,8 @@ export type Preferences = {
   themeMode: 'system' | 'light' | 'dark';
   pacingMode: PacingMode;
   onboarded: boolean;
+  tutorialStatus: TutorialStatus;
+  tutorialStep: number;
   budgetNotificationsEnabled: boolean;
   inAppBudgetAlertsEnabled: boolean;
   dailyCheckInEnabled: boolean;
@@ -106,6 +124,8 @@ const DEFAULT_PREFERENCES: Preferences = {
   themeMode: 'system',
   pacingMode: 'adaptive',
   onboarded: false,
+  tutorialStatus: 'not_started',
+  tutorialStep: 1,
   budgetNotificationsEnabled: true,
   inAppBudgetAlertsEnabled: true,
   dailyCheckInEnabled: false,
@@ -207,10 +227,7 @@ async function calculateStoredAvailableBalance(
 
   const activeGoals = goals.filter((goal) => goal.deleted_at === null);
   const savedBalances = reconcileGoalBalances(activeGoals, goalTransactions);
-  const savingsReservedMinor = Object.values(savedBalances).reduce(
-    (total, amount) => total + Math.max(0, Number(amount) || 0),
-    0
-  );
+  const savingsReservedMinor = sumReservedSavingsMinor(savedBalances);
   const start = cycleStart(now, Math.min(28, Math.max(1, preferences.cycle_start_day)));
   const summary = calculateBudgetSummary({
     allowanceMinor: preferences.allowance_minor,
@@ -248,13 +265,13 @@ async function readStoredBudgetSnapshot(db: SQLiteDatabase, now = new Date()) {
     FROM preferences WHERE id=1
   `);
   if (!preferences) throw new Error('Budget preferences could not be loaded.');
-  const noCycleActive = isNoCycleBudgetActive(
+  const noCycleActive = getBudgetModeState(
     {
       budgetingMode: preferences.budgeting_mode === 'no_cycle' ? 'no_cycle' : 'monthly_cycle',
       monthlyEffectiveAt: preferences.monthly_effective_at,
     },
     now
-  );
+  ).activeMode === 'no_cycle';
   const calculated = await calculateStoredAvailableBalance(db, preferences, now, noCycleActive);
   return {
     ...calculated,
@@ -283,10 +300,10 @@ async function adjustNoCycleOpeningBalance(
   if (!preferences) return null;
   const now = Date.now();
   const noCycleActive =
-    isNoCycleBudgetActive(
+    getBudgetModeState(
       { budgetingMode: preferences.budgeting_mode === 'no_cycle' ? 'no_cycle' : 'monthly_cycle', monthlyEffectiveAt: preferences.monthly_effective_at },
       new Date(now)
-    );
+    ).activeMode === 'no_cycle';
   const throughId = kind === 'expense'
     ? preferences.no_cycle_expenses_through_id
     : preferences.no_cycle_incomes_through_id;
@@ -655,6 +672,32 @@ export async function migrateDatabase(db: SQLiteDatabase) {
       `);
     });
   }
+
+  const v13Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v13Result?.user_version ?? 0) < 13) {
+    await db.withTransactionAsync(async () => {
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(preferences)');
+      const names = new Set(columns.map((column) => column.name));
+      const addedTutorialStatus = !names.has('tutorial_status');
+      if (addedTutorialStatus) {
+        await db.execAsync(
+          "ALTER TABLE preferences ADD COLUMN tutorial_status TEXT NOT NULL DEFAULT 'not_started' CHECK (tutorial_status IN ('not_started','in_progress','completed','skipped'))"
+        );
+        await db.runAsync(
+          "UPDATE preferences SET tutorial_status='completed' WHERE onboarded=1"
+        );
+      }
+      if (!names.has('tutorial_step')) {
+        await db.execAsync(
+          `ALTER TABLE preferences ADD COLUMN tutorial_step INTEGER NOT NULL DEFAULT 1 CHECK (tutorial_step BETWEEN 1 AND ${TUTORIAL_STEPS.length})`
+        );
+      }
+      await db.execAsync(`
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (13, datetime('now'));
+        PRAGMA user_version = 13;
+      `);
+    });
+  }
 }
 
 export type ExpenseInput = Omit<Expense, 'id'>;
@@ -672,7 +715,11 @@ type Store = {
   goalTransactions: GoalTransaction[];
   budgets: Record<string, number>;
   zeroSpendDays: string[];
+  tutorialMode: boolean;
   savePreferences: (p: Partial<Preferences>) => Promise<void>;
+  startTutorial: () => Promise<void>;
+  setTutorialStep: (step: number) => Promise<void>;
+  finishTutorial: (status: Extract<TutorialStatus, 'completed' | 'skipped'>) => Promise<void>;
   addExpense: (e: ExpenseInput) => Promise<void>;
   updateExpense: (e: Expense) => Promise<void>;
   removeExpense: (id: number) => Promise<void>;
@@ -733,6 +780,17 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [budgetAlert, setBudgetAlert] = useState<BudgetAlert | null>(null);
   const restoreInProgressRef = useRef(false);
   const budgetMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const [tutorialMode, setTutorialMode] = useState(false);
+  const tutorialDemoRef = useRef(createTutorialDemoState());
+  const tutorialOriginalThemeRef = useRef<Preferences['themeMode']>('system');
+  const tutorialOriginalPreferencesRef = useRef<Preferences | null>(null);
+  const tutorialOriginalDataRef = useRef<{
+    expenses: Expense[];
+    incomes: Income[];
+    goals: Goal[];
+    goalRecords: Goal[];
+    goalTransactions: GoalTransaction[];
+  } | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -751,6 +809,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           theme_mode: 'system' | 'light' | 'dark';
           pacing_mode?: 'adaptive' | 'fixed';
           onboarded: number;
+          tutorial_status?: string;
+          tutorial_step?: number;
           budget_notifications_enabled?: number;
           in_app_budget_alerts_enabled?: number;
           daily_check_in_enabled?: number;
@@ -811,6 +871,13 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           themeMode: pref.theme_mode,
           pacingMode: pref.pacing_mode === 'fixed' ? 'fixed' : 'adaptive',
           onboarded: Boolean(pref.onboarded),
+          tutorialStatus:
+            pref.tutorial_status === 'in_progress' ||
+            pref.tutorial_status === 'completed' ||
+            pref.tutorial_status === 'skipped'
+              ? pref.tutorial_status
+              : 'not_started',
+          tutorialStep: Math.min(TUTORIAL_STEPS.length, Math.max(1, Number(pref.tutorial_step) || 1)),
           budgetNotificationsEnabled: pref.budget_notifications_enabled !== 0,
           inAppBudgetAlertsEnabled: pref.in_app_budget_alerts_enabled !== 0,
           dailyCheckInEnabled: Boolean(pref.daily_check_in_enabled),
@@ -1170,6 +1237,10 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const savePreferences = useCallback(
     async (patch: Partial<Preferences>) => {
+      if (tutorialMode) {
+        setPreferences((current) => ({ ...current, ...patch }));
+        return;
+      }
       await runMonitoredMutation(async () => {
       const next: Preferences = {
         ...preferences,
@@ -1190,10 +1261,10 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         const targetMode = patch.budgetingMode ?? storedMode;
         const now = new Date();
         const currentNoCycleActive =
-          isNoCycleBudgetActive(
+          getBudgetModeState(
             { budgetingMode: storedMode, monthlyEffectiveAt: stored.monthly_effective_at },
             now
-          );
+          ).activeMode === 'no_cycle';
 
         if (targetMode === 'no_cycle' && (storedMode !== 'no_cycle' || patch.noCycleOpeningBalanceMinor !== undefined)) {
           const openingBalanceMinor =
@@ -1209,8 +1280,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           next.noCycleIncomesThroughId = cutoffs.incomesThroughId;
           next.noCycleGoalTransactionsThroughId = cutoffs.goalTransactionsThroughId;
           next.monthlyEffectiveAt = null;
-        } else if (targetMode === 'monthly_cycle' && currentNoCycleActive && patch.budgetingMode === 'monthly_cycle') {
-          next.monthlyEffectiveAt = nextCycleStart(now, next.cycleStartDay).toISOString();
+        } else if (targetMode === 'monthly_cycle' && patch.budgetingMode === 'monthly_cycle') {
+          next.monthlyEffectiveAt = null;
         } else if (
           targetMode === 'monthly_cycle' &&
           next.monthlyEffectiveAt !== null &&
@@ -1255,11 +1326,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         setBudgetAlert(null);
       }
     },
-    [db, loadNextBudgetAlert, preferences, runMonitoredMutation]
+    [db, loadNextBudgetAlert, preferences, runMonitoredMutation, tutorialMode]
   );
 
   const addExpense = useCallback(
     async (e: ExpenseInput) => {
+      if (tutorialMode) {
+        addDemoExpense(tutorialDemoRef.current, { ...e, reflection: e.reflection ?? null, note: e.note ?? null });
+        setExpenses(tutorialDemoRef.current.expenses);
+        return;
+      }
       await runMonitoredMutation(async () => {
         const createdAt = new Date().toISOString();
         const result = await db.runAsync(
@@ -1283,11 +1359,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         );
       });
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const updateExpense = useCallback(
     async (e: Expense) => {
+      if (tutorialMode) {
+        updateDemoExpense(tutorialDemoRef.current, e);
+        setExpenses(tutorialDemoRef.current.expenses);
+        return;
+      }
       await runMonitoredMutation(async () => {
       let adjustedOpeningBalance: number | null = null;
       await db.withTransactionAsync(async () => {
@@ -1328,11 +1409,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       );
       });
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const removeExpense = useCallback(
     async (id: number) => {
+      if (tutorialMode) {
+        deleteDemoExpense(tutorialDemoRef.current, id);
+        setExpenses(tutorialDemoRef.current.expenses);
+        return;
+      }
       await runMonitoredMutation(async () => {
       let adjustedOpeningBalance: number | null = null;
       await db.withTransactionAsync(async () => {
@@ -1351,11 +1437,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       setExpenses((current) => current.filter((expense) => expense.id !== id));
       });
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const addIncome = useCallback(
     async (e: IncomeInput) => {
+      if (tutorialMode) {
+        addDemoIncome(tutorialDemoRef.current, e);
+        setIncomes(tutorialDemoRef.current.incomes);
+        return;
+      }
       await runMonitoredMutation(async () => {
       const createdAt = new Date().toISOString();
       const result = await db.runAsync(
@@ -1374,11 +1465,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       );
       });
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const removeIncome = useCallback(
     async (id: number) => {
+      if (tutorialMode) {
+        deleteDemoIncome(tutorialDemoRef.current, id);
+        setIncomes(tutorialDemoRef.current.incomes);
+        return;
+      }
       if (incomeDeleteLocks.current.has(id)) return;
       incomeDeleteLocks.current.add(id);
       try {
@@ -1403,11 +1499,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         incomeDeleteLocks.current.delete(id);
       }
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const updateIncome = useCallback(
     async (e: Income) => {
+      if (tutorialMode) {
+        updateDemoIncome(tutorialDemoRef.current, e);
+        setIncomes(tutorialDemoRef.current.incomes);
+        return;
+      }
       await runMonitoredMutation(async () => {
       let adjustedOpeningBalance: number | null = null;
       await db.withTransactionAsync(async () => {
@@ -1451,11 +1552,17 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       );
       });
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const saveGoal = useCallback(
     async (name: string, targetMinor: number) => {
+      if (tutorialMode) {
+        addDemoGoal(tutorialDemoRef.current, name, targetMinor);
+        setGoals(tutorialDemoRef.current.goals);
+        setGoalRecords(tutorialDemoRef.current.goals);
+        return;
+      }
       const createdAt = new Date().toISOString();
       const result = await db.runAsync(
         'INSERT INTO goals (name, target_minor, saved_minor, created_at) VALUES (?,?,?,?)',
@@ -1468,11 +1575,17 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       setGoals((current) => [goal, ...current]);
       setGoalRecords((current) => [goal, ...current]);
     },
-    [db]
+    [db, tutorialMode]
   );
 
   const updateGoal = useCallback(
     async (id: number, name: string, targetMinor: number) => {
+      if (tutorialMode) {
+        updateDemoGoal(tutorialDemoRef.current, { id, name: name.trim(), targetMinor });
+        setGoals(tutorialDemoRef.current.goals);
+        setGoalRecords(tutorialDemoRef.current.goals);
+        return;
+      }
       let savedMinor = 0;
       await db.withTransactionAsync(async () => {
         const row = await db.getFirstAsync<{ deleted_at: string | null }>(
@@ -1492,11 +1605,18 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       setGoals((current) => current.map(update));
       setGoalRecords((current) => current.map(update));
     },
-    [db]
+    [db, tutorialMode]
   );
 
   const addToGoal = useCallback(
     async (id: number, amountMinor: number) => {
+      if (tutorialMode) {
+        addDemoGoalTransaction(tutorialDemoRef.current, id, 'deposit', amountMinor);
+        setGoals(tutorialDemoRef.current.goals);
+        setGoalRecords(tutorialDemoRef.current.goals);
+        setGoalTransactions(tutorialDemoRef.current.goalTransactions);
+        return;
+      }
       if (goalOperationLocks.current.has(id)) {
         throw new Error('A savings update for this goal is already being processed.');
       }
@@ -1547,11 +1667,18 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         goalOperationLocks.current.delete(id);
       }
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const withdrawFromGoal = useCallback(
     async (id: number, amountMinor: number) => {
+      if (tutorialMode) {
+        addDemoGoalTransaction(tutorialDemoRef.current, id, 'withdrawal', amountMinor);
+        setGoals(tutorialDemoRef.current.goals);
+        setGoalRecords(tutorialDemoRef.current.goals);
+        setGoalTransactions(tutorialDemoRef.current.goalTransactions);
+        return;
+      }
       if (goalOperationLocks.current.has(id)) {
         throw new Error('A savings update for this goal is already being processed.');
       }
@@ -1602,11 +1729,18 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         goalOperationLocks.current.delete(id);
       }
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const removeGoal = useCallback(
     async (id: number) => {
+      if (tutorialMode) {
+        deleteDemoGoal(tutorialDemoRef.current, id);
+        setGoals(tutorialDemoRef.current.goals);
+        setGoalRecords(tutorialDemoRef.current.goals);
+        setGoalTransactions(tutorialDemoRef.current.goalTransactions);
+        return;
+      }
       if (goalOperationLocks.current.has(id)) {
         throw new Error('A savings update for this goal is already being processed.');
       }
@@ -1676,11 +1810,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         goalOperationLocks.current.delete(id);
       }
     },
-    [db, runMonitoredMutation]
+    [db, runMonitoredMutation, tutorialMode]
   );
 
   const saveBudget = useCallback(
     async (category: string, amountMinor: number) => {
+      if (tutorialMode) return;
       await db.runAsync(
         'INSERT INTO category_budgets(category, amount_minor) VALUES(?,?) ON CONFLICT(category) DO UPDATE SET amount_minor=excluded.amount_minor',
         category,
@@ -1688,11 +1823,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       );
       setBudgets((current) => ({ ...current, [category]: amountMinor }));
     },
-    [db]
+    [db, tutorialMode]
   );
 
   const logZeroSpendDay = useCallback(
     async (dateKey: string) => {
+      if (tutorialMode) return;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
         throw new Error('Invalid zero-spend day.');
       }
@@ -1700,18 +1836,20 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       await db.runAsync('INSERT OR IGNORE INTO zero_spend_days (date_key, created_at) VALUES (?, ?)', dateKey, createdAt);
       setZeroSpendDays((current) => Array.from(new Set([...current, dateKey])).sort((a, b) => b.localeCompare(a)));
     },
-    [db]
+    [db, tutorialMode]
   );
 
   const removeZeroSpendDay = useCallback(
     async (dateKey: string) => {
+      if (tutorialMode) return;
       await db.runAsync('DELETE FROM zero_spend_days WHERE date_key = ?', dateKey);
       setZeroSpendDays((current) => current.filter((day) => day !== dateKey));
     },
-    [db]
+    [db, tutorialMode]
   );
 
   const resetAllData = useCallback(async () => {
+    if (tutorialMode) throw new Error('Reset All Data is unavailable during the tutorial demonstration.');
     await db.withTransactionAsync(async () => {
       await db.runAsync('DELETE FROM expenses');
       await db.runAsync('DELETE FROM incomes');
@@ -1723,14 +1861,88 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         budgeting_mode='monthly_cycle', no_cycle_opening_balance_minor=0,
         no_cycle_expenses_through_id=0, no_cycle_incomes_through_id=0,
         no_cycle_goal_transactions_through_id=0, monthly_effective_at=NULL,
-        pacing_mode='adaptive', onboarded=0 WHERE id=1`);
+        pacing_mode='adaptive', onboarded=0, tutorial_status='not_started',
+        tutorial_step=1 WHERE id=1`);
     });
     await refresh();
     await resetBudgetAlertBaseline();
-  }, [db, refresh, resetBudgetAlertBaseline]);
+  }, [db, refresh, resetBudgetAlertBaseline, tutorialMode]);
+
+  const startTutorial = useCallback(async () => {
+    if (tutorialMode) return;
+    clearTutorialActions();
+    await db.runAsync(
+      "UPDATE preferences SET tutorial_status='in_progress', tutorial_step=1 WHERE id=1"
+    );
+    setActiveTutorialStep(0);
+    tutorialDemoRef.current = createTutorialDemoState();
+    tutorialOriginalThemeRef.current = preferences.themeMode;
+    tutorialOriginalPreferencesRef.current = { ...preferences };
+    tutorialOriginalDataRef.current = {
+      expenses,
+      incomes,
+      goals,
+      goalRecords,
+      goalTransactions,
+    };
+    setExpenses([]);
+    setIncomes([]);
+    setGoals([]);
+    setGoalRecords([]);
+    setGoalTransactions([]);
+    setTutorialMode(true);
+    setPreferences((current) => ({
+      ...current,
+      tutorialStatus: 'in_progress',
+      tutorialStep: 1,
+    }));
+  }, [db, expenses, incomes, goals, goalRecords, goalTransactions, preferences, tutorialMode]);
+
+  const setTutorialStep = useCallback(async (step: number) => {
+    if (!Number.isInteger(step) || step < 1 || step > TUTORIAL_STEPS.length) {
+      throw new Error('Tutorial step is outside the supported range.');
+    }
+    const result = await db.runAsync(
+      "UPDATE preferences SET tutorial_step=? WHERE id=1 AND tutorial_status='in_progress'",
+      step
+    );
+    if (result.changes !== 1) {
+      throw new Error('Tutorial progress could not be saved.');
+    }
+    setPreferences((current) => ({
+      ...current,
+      tutorialStep: step,
+    }));
+  }, [db]);
+
+  const finishTutorial = useCallback(async (status: Extract<TutorialStatus, 'completed' | 'skipped'>) => {
+    clearTutorialActions();
+    await db.runAsync(
+      'UPDATE preferences SET tutorial_status=? WHERE id=1',
+      status
+    );
+    setPreferences((current) => ({
+      ...current,
+      ...(tutorialOriginalPreferencesRef.current ?? {}),
+      tutorialStatus: status,
+    }));
+    const original = tutorialOriginalDataRef.current;
+    if (original) {
+      setExpenses(original.expenses);
+      setIncomes(original.incomes);
+      setGoals(original.goals);
+      setGoalRecords(original.goalRecords);
+      setGoalTransactions(original.goalTransactions);
+      tutorialOriginalDataRef.current = null;
+    }
+    tutorialOriginalPreferencesRef.current = null;
+    tutorialDemoRef.current = createTutorialDemoState();
+    setTutorialMode(false);
+  }, [db]);
 
   const restoreBackup = useCallback(
     async (jsonString: string) => {
+      if (tutorialMode) throw new Error('Backup restore is unavailable during tutorial demonstration.');
       restoreInProgressRef.current = true;
       let data: unknown;
       try {
@@ -1764,7 +1976,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         goalTransactions
       );
       const currentNoCycleActive =
-        isNoCycleBudgetActive(preferences);
+        getBudgetModeState(preferences).activeMode === 'no_cycle';
       const currentAvailableBalance = (await calculateStoredAvailableBalance(
         db,
         {
@@ -1788,7 +2000,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
               `UPDATE preferences SET name=?, currency=?, allowance_minor=?, cycle_start_day=?,
                 budgeting_mode=?, no_cycle_opening_balance_minor=?, no_cycle_expenses_through_id=?,
                 no_cycle_incomes_through_id=?, no_cycle_goal_transactions_through_id=?,
-                monthly_effective_at=?, theme_mode=?, pacing_mode=?, onboarded=? WHERE id=1`,
+                monthly_effective_at=?, theme_mode=?, pacing_mode=?, onboarded=?,
+                budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
+                daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=? WHERE id=1`,
               source.preferences.name || '',
               source.preferences.currency || 'INR',
               source.preferences.allowanceMinor || 0,
@@ -1803,7 +2017,22 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 : preferences.monthlyEffectiveAt,
               source.preferences.themeMode || 'system',
               source.preferences.pacingMode || 'adaptive',
-              Number(source.preferences.onboarded) || 0
+              Number(source.preferences.onboarded) || 0,
+              source.preferences.budgetNotificationsEnabled === undefined
+                ? 1
+                : source.preferences.budgetNotificationsEnabled ? 1 : 0,
+              source.preferences.inAppBudgetAlertsEnabled === undefined
+                ? 1
+                : source.preferences.inAppBudgetAlertsEnabled ? 1 : 0,
+              source.preferences.dailyCheckInEnabled === undefined
+                ? 0
+                : source.preferences.dailyCheckInEnabled ? 1 : 0,
+              source.preferences.dailyCheckInHour === undefined
+                ? 20
+                : Math.min(23, Math.max(0, Number(source.preferences.dailyCheckInHour) || 0)),
+              source.preferences.dailyCheckInMinute === undefined
+                ? 0
+                : Math.min(59, Math.max(0, Number(source.preferences.dailyCheckInMinute) || 0))
             );
           }
           if (Array.isArray(source.expenses)) {
@@ -1821,6 +2050,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 e.occurredAt
               );
             }
+          } else {
+            await db.runAsync('DELETE FROM expenses');
           }
           if (Array.isArray(source.incomes)) {
             await db.runAsync('DELETE FROM incomes');
@@ -1836,6 +2067,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 inc.occurredAt
               );
             }
+          } else {
+            await db.runAsync('DELETE FROM incomes');
           }
           if (Array.isArray(source.goals)) {
             await db.runAsync('DELETE FROM goals');
@@ -1850,6 +2083,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 g.deletedAt || null
               );
             }
+          } else {
+            await db.runAsync('DELETE FROM goals');
           }
           if (Array.isArray(source.goalTransactions)) {
             await db.runAsync('DELETE FROM goal_transactions');
@@ -1883,12 +2118,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 importedAt
               );
             }
+          } else {
+            await db.runAsync('DELETE FROM goal_transactions');
           }
           if (source.budgets && typeof source.budgets === 'object') {
             await db.runAsync('DELETE FROM category_budgets');
             for (const [cat, amt] of Object.entries(source.budgets)) {
               await db.runAsync('INSERT INTO category_budgets (category, amount_minor) VALUES (?,?)', cat, amt);
             }
+          } else {
+            await db.runAsync('DELETE FROM category_budgets');
           }
           if (Array.isArray(source.zeroSpendDays)) {
             await db.runAsync('DELETE FROM zero_spend_days');
@@ -1896,6 +2135,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
               if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey))) continue;
               await db.runAsync('INSERT INTO zero_spend_days (date_key, created_at) VALUES (?, ?)', String(dateKey), new Date().toISOString());
             }
+          } else {
+            await db.runAsync('DELETE FROM zero_spend_days');
           }
 
           const targetMode = source.preferences?.budgetingMode ?? preferences.budgetingMode;
@@ -1946,7 +2187,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         );
       }
     },
-    [budgets, db, expenses, goalRecords, incomes, preferences, goalTransactions, refresh, resetBudgetAlertBaseline, zeroSpendDays]
+    [budgets, db, expenses, goalRecords, incomes, preferences, goalTransactions, refresh, resetBudgetAlertBaseline, tutorialMode, zeroSpendDays]
   );
 
   const value = useMemo(
@@ -1962,7 +2203,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       goalTransactions,
       budgets,
       zeroSpendDays,
+      tutorialMode,
       savePreferences,
+      startTutorial,
+      setTutorialStep,
+      finishTutorial,
       addExpense,
       updateExpense,
       removeExpense,
@@ -1995,7 +2240,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       goalTransactions,
       budgets,
       zeroSpendDays,
+      tutorialMode,
       savePreferences,
+      startTutorial,
+      setTutorialStep,
+      finishTutorial,
       addExpense,
       updateExpense,
       removeExpense,

@@ -10,6 +10,7 @@ import {
   ProgressBar,
   Screen,
   SectionTitle,
+  SpotlightTarget,
   StreakCard,
   Surface,
   ui,
@@ -19,6 +20,8 @@ import {
 import {
   allowanceProgress,
   calculateBudgetSummary,
+  calculateDailyAverageMinor,
+  elapsedCycleDays,
   calculateNoCycleSummary,
   buildActivityRecords,
   categoryColor,
@@ -26,11 +29,12 @@ import {
   cycleStart,
   dailySpendTrend,
   formatMoney,
-  isNoCycleBudgetActive,
+  getBudgetModeState,
   monthlySpendTrend,
   nextCycleStart,
   reconcileGoalBalances,
   sumExpenses,
+  sumReservedSavingsMinor,
   weeklySpendTrend,
 } from '@/finance.mjs';
 import type { ActivityRecord } from '@/finance.mjs';
@@ -115,14 +119,11 @@ export default function Dashboard() {
   }, [now]);
   const mode = useThemeMode();
   const onDark = mode === 'dark';
-  const isNoCycleView = isNoCycleBudgetActive(preferences, now);
-  const isMonthlyCycleScheduled =
-    preferences.budgetingMode === 'monthly_cycle' &&
-    isNoCycleView &&
-    preferences.monthlyEffectiveAt !== null;
+  const budgetModeState = getBudgetModeState(preferences, now);
+  const isNoCycleView = budgetModeState.activeMode === 'no_cycle';
   const scheduledMonthlyDate =
-    isMonthlyCycleScheduled && preferences.monthlyEffectiveAt
-      ? new Date(preferences.monthlyEffectiveAt)
+    budgetModeState.scheduledMode === 'monthly_cycle'
+      ? budgetModeState.effectiveAt
       : null;
 
   const { start, next } = useMemo(() => {
@@ -142,7 +143,7 @@ export default function Dashboard() {
   const cycleSpent = useMemo(() => sumExpenses(expenses, start, now), [expenses, start, now]);
   const goalBalances = useMemo(() => reconcileGoalBalances(goals, goalTransactions), [goals, goalTransactions]);
   const savingsReservedMinor = useMemo(
-    () => Object.values(goalBalances).reduce((total, amount) => total + Number(amount || 0), 0),
+    () => sumReservedSavingsMinor(goalBalances),
     [goalBalances]
   );
   const daysLeft = useMemo(
@@ -194,13 +195,13 @@ export default function Dashboard() {
   const hasIncomeTopUp = budgetSummary.incomeTopUpMinor > 0;
   const updatedColor = onDark ? '#74D69E' : '#59CA89';
   const daysElapsed = useMemo(
-    () => Math.max(1, Math.ceil((now.getTime() - start.getTime()) / 86400000)),
+    () => elapsedCycleDays(start, now),
     [now, start]
   );
 
   const displayDailyRoom = isNoCycleView ? null : budgetSummary.dailyRoomMinor;
 
-  const dailyPace = Math.round(spent / (isNoCycleView ? 30 : daysElapsed));
+  const dailyPace = calculateDailyAverageMinor(spent, isNoCycleView ? 30 : daysElapsed);
 
   const [granularity, setGranularity] = useState<'daily' | 'weekly' | 'monthly'>('daily');
 
@@ -230,6 +231,7 @@ export default function Dashboard() {
   return (
     <AppScaffold>
       <Screen
+        tutorialScrollRoute="/"
         eyebrow={isNoCycleView ? 'No Fixed Cycle' : 'Allowance Cycle'}
         title={preferences.name ? `Hello, ${preferences.name}!` : 'Hello!'}
         action={
@@ -255,6 +257,7 @@ export default function Dashboard() {
         }
       >
         {/* Main Balance Hero Card */}
+        <SpotlightTarget targetId="dashboard-balance">
         <Surface style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }]}>
           <View style={[ui.row, { justifyContent: 'space-between' }]}>
             <AppText variant="eyebrow" color={heroSub}>
@@ -273,11 +276,13 @@ export default function Dashboard() {
 
           {!isNoCycleView ? (
             <>
+              <SpotlightTarget targetId="dashboard-progress">
               <ProgressBar
                 value={allowanceProgress(cycleSpent, budgetSummary.adjustedCycleBudgetMinor)}
                 color={onDark ? p.accent : '#FFFFFF'}
                 trackColor={onDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.3)'}
               />
+              </SpotlightTarget>
 
               <View style={[ui.row, { justifyContent: 'space-between' }]}>
                 <AppText variant="captionMedium" color={heroSub} tabular>
@@ -287,6 +292,12 @@ export default function Dashboard() {
                   {daysLeft} {daysLeft === 1 ? 'day' : 'days'} left
                 </AppText>
               </View>
+
+              {budgetSummary.savingsReservedMinor > 0 ? (
+                <AppText variant="caption" color={heroSub} tabular>
+                  {formatMoney(budgetSummary.savingsReservedMinor, preferences.currency)} reserved for savings
+                </AppText>
+              ) : null}
 
               {hasIncomeTopUp ? (
                 <>
@@ -344,6 +355,7 @@ export default function Dashboard() {
             </View>
           )}
         </Surface>
+        </SpotlightTarget>
 
         {scheduledMonthlyDate ? (
           <Surface style={{ gap: Spacing.four, backgroundColor: p.accentSoft }}>
@@ -351,15 +363,16 @@ export default function Dashboard() {
               Monthly Cycle Scheduled
             </AppText>
             <AppText variant="caption" color={p.textSecondary}>
-              Your monthly cycle begins on{' '}
-              {scheduledMonthlyDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}.
-              {' '}Your current balance remains active until then.
+              Your existing Monthly Cycle activates on{' '}
+              {scheduledMonthlyDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}.
+              {' '}No Fixed Cycle remains active until then. Choose Monthly Cycle in settings to resume it now.
             </AppText>
           </Surface>
         ) : null}
 
         {/* Pace & Room Metrics */}
         <View style={styles.metricRow}>
+          <SpotlightTarget targetId="dashboard-room" style={styles.metricCard}>
           <Surface
             style={styles.metricCard}
             onPress={() => router.push('/profile')}
@@ -379,6 +392,7 @@ export default function Dashboard() {
                 : preferences.pacingMode === 'adaptive' ? 'with zero-spend rollover' : 'steady benchmark'}
             </AppText>
           </Surface>
+          </SpotlightTarget>
 
           <Surface style={styles.metricCard}>
             <AppText variant="caption" color={p.textSecondary}>
@@ -415,12 +429,14 @@ export default function Dashboard() {
 
         {/* Category Guardrails */}
         <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Category Budgets"
-            detail="Limits to keep spending in perspective"
-            actionLabel="Adjust"
-            onPress={() => router.push('/profile')}
-          />
+          <SpotlightTarget targetId="dashboard-category">
+            <SectionTitle
+              title="Category Budgets"
+              detail="Limits to keep spending in perspective"
+              actionLabel="Adjust"
+              onPress={() => router.push('/profile')}
+            />
+          </SpotlightTarget>
           {hasBudget ? (
             CATEGORIES_FOR_DASHBOARD.map((category) => {
               const cap = budgets[category] ?? 0;

@@ -1,0 +1,21 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { clampTutorialStep, shouldAutoLaunchTutorial, TUTORIAL_STEP_COUNT } from './tutorial-state.mjs';
+
+test('automatically launches after setup and resumes only eligible unfinished tutorials on the dashboard', () => {
+  assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'not_started' }, 'index'), true);
+  assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'in_progress' }, 'index'), true);
+  assert.equal(shouldAutoLaunchTutorial({ onboarded: false, tutorialStatus: 'not_started' }, 'index'), false);
+  assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'completed' }, 'index'), false);
+  assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'skipped' }, 'index'), false);
+  assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'not_started' }, 'profile'), false);
+});
+
+test('clamps persisted tutorial progress to the configured step count', () => {
+  assert.equal(TUTORIAL_STEP_COUNT, 43);
+  assert.equal(clampTutorialStep(1), 1);
+  assert.equal(clampTutorialStep(4.9), 4);
+  assert.equal(clampTutorialStep(0), 1);
+  assert.equal(clampTutorialStep(50), 43);
+  assert.equal(clampTutorialStep(Number.NaN), 1);
+});

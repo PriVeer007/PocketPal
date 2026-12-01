@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -14,13 +13,16 @@ import {
   AppText,
   CategoryMark,
   Screen,
+  SpotlightTarget,
   Surface,
+  TutorialScrollView,
   ui,
   useAccentForeground,
   usePalette,
 } from '@/components/app-ui';
 import { currencyDigits, toMinorUnits, validateExpense } from '@/finance.mjs';
 import { CATEGORIES, Category, Reflection, useFinance } from '@/store';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { Spacing } from '@/constants/theme';
 
 const reflections: readonly Reflection[] = ['Planned', 'Spontaneous', 'Needed', 'Just wanted it'] as const;
@@ -29,7 +31,7 @@ export default function EditExpenseScreen() {
   const p = usePalette();
   const onAccent = useAccentForeground();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { preferences, expenses, updateExpense } = useFinance();
+  const { preferences, expenses, updateExpense, tutorialMode } = useFinance();
 
   const expense = expenses.find((e) => e.id === Number(id));
 
@@ -88,6 +90,7 @@ export default function EditExpenseScreen() {
         reflection,
         note: note.trim().slice(0, 160) || null,
       });
+      if (tutorialMode) markTutorialAction('edit-demo-expense');
       router.back();
     } catch {
       setError('Could not update your entry. Please try again.');
@@ -108,6 +111,7 @@ export default function EditExpenseScreen() {
     >
       <Screen
         scroll={false}
+        tutorialScrollRoute="/edit"
         hasBottomNav={false}
         title="Edit Spend"
         action={
@@ -124,7 +128,9 @@ export default function EditExpenseScreen() {
           </Pressable>
         }
       >
-        <ScrollView
+        <TutorialScrollView
+          tutorialScrollRoute="/edit"
+          scrollEnabled={!tutorialMode}
           contentContainerStyle={{ paddingBottom: 32, gap: 16 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -138,18 +144,25 @@ export default function EditExpenseScreen() {
               <AppText variant="display" color={p.textSecondary} size={32}>
                 {currencySymbol}
               </AppText>
-              <TextInput
-                value={amount}
-                onChangeText={(value) => {
-                  setAmount(value.replace(/[^0-9.]/g, ''));
-                  setError('');
-                }}
-                keyboardType="decimal-pad"
-                placeholder="0.00"
-                placeholderTextColor={p.textSecondary}
-                style={[styles.amountInput, { color: p.text }]}
-                accessibilityLabel="Spend Amount"
-              />
+              <SpotlightTarget targetId="edit-expense-amount">
+                <TextInput
+                  value={amount}
+                  onChangeText={(value) => {
+                    const nextAmount = value.replace(/[^0-9.]/g, '');
+                    setAmount(nextAmount);
+                    setError('');
+                    const parsedAmount = Number(nextAmount);
+                    if (tutorialMode && Number.isFinite(parsedAmount) && parsedAmount > 0) {
+                      markTutorialAction('change-demo-expense');
+                    }
+                  }}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  placeholderTextColor={p.textSecondary}
+                  style={[styles.amountInput, { color: p.text }]}
+                  accessibilityLabel="Spend Amount"
+                />
+              </SpotlightTarget>
             </View>
           </Surface>
 
@@ -291,14 +304,16 @@ export default function EditExpenseScreen() {
             </AppText>
           ) : null}
 
-          <ActionButton
-            label={saving ? 'Saving Changes…' : 'Save Changes'}
-            onPress={() => {
-              void submit();
-            }}
-            disabled={saving}
-          />
-        </ScrollView>
+          <SpotlightTarget targetId="activity-expense-edit-submit">
+            <ActionButton
+              label={saving ? 'Saving Changes…' : 'Save Changes'}
+              onPress={() => {
+                void submit();
+              }}
+              disabled={saving}
+            />
+          </SpotlightTarget>
+        </TutorialScrollView>
       </Screen>
     </KeyboardAvoidingView>
   );

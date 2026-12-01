@@ -4,6 +4,14 @@ export function formatMoney(minor: number, currency?: string): string;
 export function localDateKey(value: string | Date | number): string;
 export function cycleStart(value: string | Date | number, cycleStartDay?: number): Date;
 export function nextCycleStart(value: string | Date | number, cycleStartDay?: number): Date;
+export function getBudgetModeState(
+  preferences: { budgetingMode: 'monthly_cycle' | 'no_cycle'; monthlyEffectiveAt?: string | null },
+  now?: Date
+): {
+  activeMode: 'monthly_cycle' | 'no_cycle';
+  scheduledMode: 'monthly_cycle' | null;
+  effectiveAt: Date | null;
+};
 export function isNoCycleBudgetActive(
   preferences: { budgetingMode: 'monthly_cycle' | 'no_cycle'; monthlyEffectiveAt?: string | null },
   now?: Date
@@ -57,6 +65,9 @@ export function calculateNoCycleSummary(params: {
   savingsWithdrawnMinor: number;
   availableMinor: number;
 };
+export function sumReservedSavingsMinor(goalBalances: Record<string, number>): number;
+export function calculateDailyAverageMinor(spentMinor: number, elapsedDays: number): number;
+export function elapsedCycleDays(cycleStartDate: string | Date | number, now?: string | Date | number): number;
 export function sumExpenses(expenses: Array<{ amountMinor: number; occurredAt: string }>, from: string | Date | number, to: string | Date | number): number;
 export function sumIncome(incomes: Array<{ amountMinor: number; occurredAt: string; source?: string }>, from: string | Date | number, to: string | Date | number): number;
 export function allowanceProgress(spentMinor: number, allowanceMinor: number): number;

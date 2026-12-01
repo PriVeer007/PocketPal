@@ -2,7 +2,7 @@ import { DarkTheme, DefaultTheme, Redirect, router, Stack, ThemeProvider, useSeg
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import React, { Suspense, useEffect, useMemo } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { ActionButton, AppText, Screen, Surface, usePalette } from '@/components/app-ui';
@@ -11,6 +11,9 @@ import { DatabaseProvider, useFinance } from '@/store';
 import { BudgetAlertModal } from '@/components/budget-alert-modal';
 import { configureNotificationChannels, handleNotificationNavigation, reconcileDailyCheckInNotification } from '@/notifications';
 import { localDateKey } from '@/finance.mjs';
+import { shouldAutoLaunchTutorial } from '@/tutorial-state.mjs';
+import { TutorialSpotlightOverlay } from '@/components/tutorial-spotlight-overlay';
+import { notifyTutorialRouteStable, refreshTutorialTargets } from '@/tutorial-spotlight.mjs';
 
 // Prevent splash screen from auto hiding before data is hydrated
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
@@ -58,6 +61,8 @@ function RootNavigator() {
     error,
     retry,
     preferences,
+    startTutorial,
+    tutorialMode,
     expenses,
     zeroSpendDays,
     budgetAlert,
@@ -68,8 +73,16 @@ function RootNavigator() {
   const systemScheme = useColorScheme();
   const dark = preferences.themeMode === 'system' ? systemScheme === 'dark' : preferences.themeMode === 'dark';
   const palette = usePalette();
+  const autoTutorialLaunchHandled = useRef(false);
+  const refreshTutorialTargetsAfterTransition = (route: string) => ({
+    transitionEnd: () => {
+      refreshTutorialTargets(route);
+      notifyTutorialRouteStable(route);
+    },
+  });
 
   useEffect(() => {
+    if (Platform.OS === 'web') return;
     void configureNotificationChannels().catch(() => undefined);
     const initial = Notifications.getLastNotificationResponse();
     if (initial?.notification) {
@@ -83,7 +96,7 @@ function RootNavigator() {
   }, []);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || tutorialMode) return;
     const today = localDateKey(new Date());
     const hasExpenseToday = expenses.some((expense) => localDateKey(expense.occurredAt) === today);
     const hasZeroSpendToday = zeroSpendDays.includes(today);
@@ -93,10 +106,34 @@ function RootNavigator() {
       preferences.dailyCheckInMinute,
       hasExpenseToday || hasZeroSpendToday
     ).catch(() => undefined);
-  }, [ready, preferences.dailyCheckInEnabled, preferences.dailyCheckInHour, preferences.dailyCheckInMinute, expenses, zeroSpendDays]);
+  }, [ready, tutorialMode, preferences.dailyCheckInEnabled, preferences.dailyCheckInHour, preferences.dailyCheckInMinute, expenses, zeroSpendDays]);
 
   useEffect(() => {
-    if (!ready || !budgetAlert || !preferences.inAppBudgetAlertsEnabled) return;
+    if (!ready || !preferences.onboarded) {
+      autoTutorialLaunchHandled.current = false;
+      return;
+    }
+
+    const currentRoute = segments[0] as string | undefined;
+    if (
+      autoTutorialLaunchHandled.current ||
+      !shouldAutoLaunchTutorial(preferences, currentRoute)
+    ) {
+      return;
+    }
+
+    autoTutorialLaunchHandled.current = true;
+    void (async () => {
+      await startTutorial();
+      router.replace('./tutorial?source=automatic');
+    })().catch((tutorialError: unknown) => {
+      autoTutorialLaunchHandled.current = false;
+      console.error('Could not launch the PocketPal tutorial.', tutorialError);
+    });
+  }, [ready, preferences, segments, startTutorial]);
+
+  useEffect(() => {
+    if (!ready || tutorialMode || !budgetAlert || !preferences.inAppBudgetAlertsEnabled) return;
     const currentRoute = segments[0] as string | undefined;
     const unsuitable = new Set([
       'onboarding',
@@ -108,12 +145,13 @@ function RootNavigator() {
       'goal-edit',
       'goal-withdraw',
       'restore',
+      'tutorial',
     ]);
     if (unsuitable.has(currentRoute ?? '')) return;
     void markBudgetAlertPresented(budgetAlert.eventId).catch((markError) => {
       console.error('Could not persist budget alert presentation state.', markError);
     });
-  }, [ready, segments, budgetAlert, preferences.inAppBudgetAlertsEnabled, markBudgetAlertPresented]);
+  }, [ready, segments, budgetAlert, preferences.inAppBudgetAlertsEnabled, markBudgetAlertPresented, tutorialMode]);
 
   useEffect(() => {
     if (ready) {
@@ -179,8 +217,10 @@ function RootNavigator() {
     'goal-edit',
     'goal-withdraw',
     'restore',
+    'tutorial',
   ]);
   const canShowBudgetAlert =
+    !tutorialMode &&
     preferences.inAppBudgetAlertsEnabled &&
     !unsuitableAlertRoutes.has(currentRoute ?? '');
 
@@ -197,14 +237,20 @@ function RootNavigator() {
           fullScreenGestureEnabled: true,
         }}
       >
-        <Stack.Screen name="index" />
-        <Stack.Screen name="activity" />
-        <Stack.Screen name="insights" />
-        <Stack.Screen name="goals" />
-        <Stack.Screen name="profile" />
+        <Stack.Screen name="index" listeners={refreshTutorialTargetsAfterTransition('/')} />
+        <Stack.Screen name="activity" listeners={refreshTutorialTargetsAfterTransition('/activity')} />
+        <Stack.Screen name="insights" listeners={refreshTutorialTargetsAfterTransition('/insights')} />
+        <Stack.Screen name="goals" listeners={refreshTutorialTargetsAfterTransition('/goals')} />
+        <Stack.Screen name="profile" listeners={refreshTutorialTargetsAfterTransition('/profile')} />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen
+          name="tutorial"
+          listeners={refreshTutorialTargetsAfterTransition('/tutorial')}
+          options={{ gestureEnabled: false }}
+        />
+        <Stack.Screen
           name="add"
+          listeners={refreshTutorialTargetsAfterTransition('/add')}
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
@@ -213,6 +259,7 @@ function RootNavigator() {
         />
         <Stack.Screen
           name="edit"
+          listeners={refreshTutorialTargetsAfterTransition('/edit')}
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
@@ -221,6 +268,7 @@ function RootNavigator() {
         />
         <Stack.Screen
           name="income-edit"
+          listeners={refreshTutorialTargetsAfterTransition('/income-edit')}
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
@@ -229,6 +277,7 @@ function RootNavigator() {
         />
         <Stack.Screen
           name="goal-create"
+          listeners={refreshTutorialTargetsAfterTransition('/goal-create')}
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
@@ -237,6 +286,7 @@ function RootNavigator() {
         />
         <Stack.Screen
           name="goal-add"
+          listeners={refreshTutorialTargetsAfterTransition('/goal-add')}
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
@@ -253,6 +303,7 @@ function RootNavigator() {
         />
         <Stack.Screen
           name="goal-withdraw"
+          listeners={refreshTutorialTargetsAfterTransition('/goal-withdraw')}
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
@@ -268,6 +319,7 @@ function RootNavigator() {
           }}
         />
       </Stack>
+      {tutorialMode ? <TutorialSpotlightOverlay /> : null}
       {canShowBudgetAlert && budgetAlert ? (
         <BudgetAlertModal
           alert={budgetAlert}

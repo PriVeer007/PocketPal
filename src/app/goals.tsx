@@ -11,15 +11,17 @@ import {
   SectionTitle,
   Surface,
   ui,
+  SpotlightTarget,
   usePalette,
 } from '@/components/app-ui';
 import { allowanceProgress, formatMoney, reconcileGoalBalances } from '@/finance.mjs';
 import { Goal, useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 
 export default function GoalsScreen() {
   const p = usePalette();
-  const { goals, goalTransactions, preferences, removeGoal } = useFinance();
+  const { goals, goalTransactions, preferences, removeGoal, tutorialMode } = useFinance();
   const goalBalances = reconcileGoalBalances(goals, goalTransactions);
 
   const totalSaved = goals.reduce((sum, g) => sum + (goalBalances[g.id] ?? g.savedMinor), 0);
@@ -36,7 +38,11 @@ export default function GoalsScreen() {
           text: 'Remove',
           style: 'destructive',
           onPress: () => {
-            void removeGoal(goal.id);
+            void removeGoal(goal.id).then(() => {
+              if (tutorialMode) markTutorialAction('delete-demo-goal');
+            }).catch(() => {
+              Alert.alert('Could Not Remove Goal', 'Please try again.');
+            });
           },
         },
       ]
@@ -46,11 +52,16 @@ export default function GoalsScreen() {
   return (
     <AppScaffold>
       <Screen
+        tutorialScrollRoute="/goals"
         eyebrow="For Something That Matters To You"
         title="Savings Goals"
         action={
+          <SpotlightTarget targetId="goals-create">
           <Pressable
-            onPress={() => router.push('/goal-create')}
+            onPress={() => {
+              if (tutorialMode) markTutorialAction('open-goal-create');
+              router.push('/goal-create');
+            }}
             accessibilityRole="button"
             accessibilityLabel="Create A New Savings Goal"
             hitSlop={8}
@@ -60,6 +71,7 @@ export default function GoalsScreen() {
               + New Goal
             </AppText>
           </Pressable>
+            </SpotlightTarget>
         }
       >
         {goals.length ? (
@@ -113,16 +125,19 @@ export default function GoalsScreen() {
                           Target reached. Nicely done!
                         </AppText>
                       ) : (
+                        <SpotlightTarget targetId="goal-add">
                         <ActionButton
                           label="Add Savings"
                           variant="quiet"
-                          onPress={() =>
+                          onPress={() => {
+                            if (tutorialMode) markTutorialAction('open-demo-goal-add');
                             router.push({
                               pathname: '/goal-add',
                               params: { id: goal.id.toString() },
                             })
-                          }
+                          }}
                         />
+                        </SpotlightTarget>
                       )}
 
                       <ActionButton
@@ -137,19 +152,23 @@ export default function GoalsScreen() {
                       />
 
                       {savedMinor > 0 ? (
+                        <SpotlightTarget targetId="goal-withdraw">
                         <ActionButton
                           label="Withdraw Savings"
                           variant="quiet"
-                          onPress={() =>
+                          onPress={() => {
+                            if (tutorialMode) markTutorialAction('open-demo-goal-withdraw');
                             router.push({
                               pathname: '/goal-withdraw',
                               params: { id: goal.id.toString() },
                             })
-                          }
+                          }}
                         />
+                        </SpotlightTarget>
                       ) : null}
                     </View>
 
+                    <SpotlightTarget targetId="goal-delete">
                     <Pressable
                       onPress={() => confirmDelete(goal)}
                       accessibilityRole="button"
@@ -161,6 +180,7 @@ export default function GoalsScreen() {
                         Delete
                       </AppText>
                     </Pressable>
+                    </SpotlightTarget>
                   </View>
                 </Surface>
               );

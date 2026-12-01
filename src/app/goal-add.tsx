@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { ActionButton, AppText, Screen, Surface, ui, usePalette } from '@/components/app-ui';
+import { ActionButton, AppText, Screen, SpotlightTarget, Surface, ui, usePalette } from '@/components/app-ui';
 import { formatMoney, reconcileGoalBalances, toMinorUnits } from '@/finance.mjs';
 import { useFinance } from '@/store';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 
 export default function AddToGoalScreen() {
   const p = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { preferences, goals, goalTransactions, addToGoal } = useFinance();
+  const { preferences, goals, goalTransactions, addToGoal, tutorialMode } = useFinance();
   const goal = goals.find((item) => item.id === Number(id));
   const goalBalances = reconcileGoalBalances(goals, goalTransactions);
   const [amount, setAmount] = useState('');
@@ -49,6 +50,7 @@ export default function AddToGoalScreen() {
     setSaving(true);
     try {
       await addToGoal(goal.id, minor);
+      if (tutorialMode) markTutorialAction('allocate-demo-savings');
       router.back();
     } catch {
       setError('Your contribution could not be saved. Please try again.');
@@ -60,6 +62,7 @@ export default function AddToGoalScreen() {
 
   return (
     <Screen
+      tutorialScrollRoute="/goal-add"
       hasBottomNav={false}
       title="Add To Goal"
       action={
@@ -86,40 +89,49 @@ export default function AddToGoalScreen() {
         </AppText>
       </View>
 
-      <Surface style={{ gap: 12 }}>
-        <AppText variant="captionMedium">Amount To Add ({preferences.currency})</AppText>
-        <TextInput
-          value={amount}
-          onChangeText={(value) => {
-            setAmount(value.replace(/[^0-9.]/g, ''));
-            setError('');
-          }}
-          keyboardType="decimal-pad"
-          placeholder="0"
-          placeholderTextColor={p.textSecondary}
-          style={[styles.amountInput, { color: p.text, borderBottomColor: p.border }]}
-          accessibilityLabel="Savings Contribution Amount"
-        />
-        <AppText variant="caption" color={p.textSecondary} tabular>
-          {remainingToGoal > 0
-            ? `${formatMoney(remainingToGoal, preferences.currency)} Left To Reach Your Target`
-            : 'This goal has already reached its full target.'}
-        </AppText>
-      </Surface>
-
-      {error ? (
-        <AppText variant="body" color={p.warning}>
-          {error}
-        </AppText>
-      ) : null}
-
-      <ActionButton
-        label={saving ? 'Updating…' : 'Record Contribution'}
-        onPress={() => {
-          void submit();
-        }}
-        disabled={saving}
-      />
+      <View style={{ gap: 16 }}>
+          <Surface style={{ gap: 12 }}>
+            <AppText variant="captionMedium">Amount To Add ({preferences.currency})</AppText>
+            <SpotlightTarget targetId="goal-add-amount">
+              <TextInput
+                value={amount}
+                onChangeText={(value) => {
+                  const nextAmount = value.replace(/[^0-9.]/g, '');
+                  setAmount(nextAmount);
+                  setError('');
+                  const parsedAmount = Number(nextAmount);
+                  if (tutorialMode && Number.isFinite(parsedAmount) && parsedAmount > 0) {
+                    markTutorialAction('enter-demo-goal-add-amount');
+                  }
+                }}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={p.textSecondary}
+                style={[styles.amountInput, { color: p.text, borderBottomColor: p.border }]}
+                accessibilityLabel="Savings Contribution Amount"
+              />
+            </SpotlightTarget>
+            <AppText variant="caption" color={p.textSecondary} tabular>
+              {remainingToGoal > 0
+                ? `${formatMoney(remainingToGoal, preferences.currency)} Left To Reach Your Target`
+                : 'This goal has already reached its full target.'}
+            </AppText>
+          </Surface>
+          {error ? (
+            <AppText variant="body" color={p.warning}>
+              {error}
+            </AppText>
+          ) : null}
+          <SpotlightTarget targetId="goal-add-submit">
+            <ActionButton
+              label={saving ? 'Updating…' : 'Record Contribution'}
+              onPress={() => {
+                void submit();
+              }}
+              disabled={saving}
+            />
+          </SpotlightTarget>
+      </View>
     </Screen>
   );
 }

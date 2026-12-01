@@ -1,29 +1,76 @@
 import { router, usePathname } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import type { SymbolViewProps } from 'expo-symbols';
-import React, { createContext, PropsWithChildren, useContext, useMemo, useState } from 'react';
+import React, { createContext, forwardRef, PropsWithChildren, useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
+  Keyboard,
   Platform,
   Pressable,
   ScrollView,
+  ScrollViewProps,
   StyleSheet,
   Text,
   TextStyle,
   useColorScheme,
+  useWindowDimensions,
   View,
   ViewStyle,
 } from 'react-native';
+import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { ColorPalette, Colors, Fonts, Spacing, ThemeMode, Typography } from '@/constants/theme';
 import { calculateLoggingStreak, categoryColor, currencyDigits, formatMoney, monthCalendarData } from '@/finance.mjs';
 import { Category, Expense, useFinance } from '@/store';
 import { MotionBar, MotionPressable, MotionProgress, ScreenMotion } from '@/components/motion';
+import {
+  calculateTutorialScrollOffset,
+  createTutorialTargetRegistration,
+  isTutorialTargetVisible,
+  measureTutorialTarget,
+  notifyTutorialRouteStable,
+  refreshTutorialTargets,
+} from '@/tutorial-spotlight.mjs';
+import type { SpotlightRect } from '@/tutorial-spotlight.mjs';
+import {
+  getActiveTutorialStepIndex,
+  getTutorialStep,
+  getTutorialTargetForRoute,
+  markTutorialAction,
+  subscribeActiveTutorialStep,
+} from '@/tutorial-state-machine.mjs';
 
 const BOTTOM_NAV_HEIGHT = 64;
 const FLOATING_ADD_SIZE = 52;
 const FLOATING_ADD_GAP = Spacing.eight;
 const ScaffoldFloatingAddContext = createContext(false);
+const TutorialScreenRouteContext = createContext<string | undefined>(undefined);
+const TutorialScrollContext = createContext<((targetId: string) => Promise<boolean>) | undefined>(undefined);
+
+function useActiveTutorialStep() {
+  const [stepIndex, setStepIndex] = useState(getActiveTutorialStepIndex());
+  useEffect(() => subscribeActiveTutorialStep(setStepIndex), []);
+  return getTutorialStep(stepIndex);
+}
+
+function measureTutorialView(
+  node: React.ComponentRef<typeof View> | null,
+  registration: ReturnType<typeof createTutorialTargetRegistration> | null,
+  complete?: (rect: SpotlightRect | null) => void
+) {
+  if (!node || !registration) {
+    complete?.(null);
+    return;
+  }
+  node.measureInWindow((x, y, width, height) => {
+    const rect = width > 0 && height > 0 ? { x, y, width, height } : null;
+    registration.update(
+      rect,
+      (callback) => measureTutorialView(node, registration, callback)
+    );
+    complete?.(rect);
+  });
+}
 
 export function useThemeMode(): ThemeMode {
   const { preferences } = useFinance();
@@ -40,6 +87,171 @@ export function useAccentForeground(): string {
   const mode = useThemeMode();
   return mode === 'dark' ? '#111613' : '#FFFFFF';
 }
+
+export function SpotlightTarget({
+  targetId,
+  children,
+  style,
+  route,
+  spotlightShape = 'rounded',
+  spotlightRadius = 14,
+}: PropsWithChildren<{
+  targetId: string;
+  style?: ViewStyle | ViewStyle[];
+  route?: string;
+  spotlightShape?: 'rounded' | 'rect' | 'circle';
+  spotlightRadius?: number;
+}>) {
+  const ref = useRef<React.ComponentRef<typeof View>>(null);
+  const registrationRef = useRef<ReturnType<typeof createTutorialTargetRegistration> | null>(null);
+  const { width, height } = useWindowDimensions();
+  const screenRoute = useContext(TutorialScreenRouteContext);
+  const ensureVisible = useContext(TutorialScrollContext);
+  const targetRoute = route ?? screenRoute;
+
+  const measure = useCallback(
+    (complete?: (rect: SpotlightRect | null) => void) => {
+      measureTutorialView(ref.current, registrationRef.current, complete);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const registration = createTutorialTargetRegistration(
+      targetId,
+      targetRoute,
+      ensureVisible,
+      spotlightShape,
+      spotlightRadius
+    );
+    registrationRef.current = registration;
+    const frame = requestAnimationFrame(() => measure());
+    const show = Keyboard.addListener('keyboardDidShow', () => requestAnimationFrame(() => measure()));
+    const hide = Keyboard.addListener('keyboardDidHide', () => requestAnimationFrame(() => measure()));
+    return () => {
+      cancelAnimationFrame(frame);
+      show.remove();
+      hide.remove();
+      registrationRef.current = null;
+      registration.unregister();
+    };
+  }, [width, height, targetId, targetRoute, ensureVisible, spotlightShape, spotlightRadius, measure]);
+
+  return (
+    <View
+      ref={ref}
+      collapsable={false}
+      onLayout={() => measure()}
+      style={style}
+    >
+      {children}
+    </View>
+  );
+}
+
+type TutorialScrollViewProps = ScrollViewProps & {
+  tutorialScrollRoute?: string;
+  viewportStyle?: ViewStyle;
+};
+
+export const TutorialScrollView = forwardRef<ScrollViewInstance, PropsWithChildren<TutorialScrollViewProps>>(
+  function TutorialScrollView({ tutorialScrollRoute, viewportStyle, onScroll, children, ...scrollProps }, forwardedRef) {
+    const { tutorialMode } = useFinance();
+    const pathname = usePathname();
+    const viewportRef = useRef<React.ComponentRef<typeof View>>(null);
+    const scrollRef = useRef<ScrollViewInstance>(null);
+    const scrollOffset = useRef(0);
+    const pending = useRef<{
+      targetId: string;
+      offset: number;
+      resolve: (visible: boolean) => void;
+      timeout: ReturnType<typeof setTimeout>;
+    } | null>(null);
+
+    useImperativeHandle(forwardedRef, () => scrollRef.current!, []);
+
+    const measureViewport = useCallback(() => new Promise<SpotlightRect | null>((resolve) => {
+      const node = viewportRef.current;
+      if (!node) {
+        resolve(null);
+        return;
+      }
+      node.measureInWindow((x, y, width, height) => {
+        resolve(width > 0 && height > 0 ? { x, y, width, height } : null);
+      });
+    }), []);
+
+    const finishPendingScroll = useCallback((offset?: number) => {
+      const request = pending.current;
+      if (!request) return;
+      if (offset !== undefined && Math.abs(offset - request.offset) > 1) return;
+      pending.current = null;
+      clearTimeout(request.timeout);
+      requestAnimationFrame(() => {
+      void Promise.all([measureTutorialTarget(request.targetId), measureViewport()]).then(([target, viewport]) => {
+          request.resolve(isTutorialTargetVisible(target, viewport));
+      }).catch((error: unknown) => {
+        console.error('Could not measure the tutorial scroll target.', error);
+        request.resolve(false);
+      });
+      });
+    }, [measureViewport]);
+
+    const ensureVisible = useCallback(async (targetId: string) => {
+      const [target, viewport] = await Promise.all([
+        measureTutorialTarget(targetId, tutorialScrollRoute),
+        measureViewport(),
+      ]);
+      if (!target || !viewport || !scrollRef.current) return false;
+
+      const nextOffset = calculateTutorialScrollOffset(target, viewport, scrollOffset.current);
+      if (Math.abs(nextOffset - scrollOffset.current) < 1) {
+        return isTutorialTargetVisible(target, viewport);
+      }
+
+      pending.current?.resolve(false);
+      clearTimeout(pending.current?.timeout);
+      return new Promise<boolean>((resolve) => {
+        const timeout = setTimeout(() => finishPendingScroll(), 1000);
+        pending.current = { targetId, offset: nextOffset, resolve, timeout };
+        scrollRef.current?.scrollTo({ y: nextOffset, animated: false });
+      });
+    }, [finishPendingScroll, measureViewport, tutorialScrollRoute]);
+
+    useEffect(() => () => {
+      if (!pending.current) return;
+      clearTimeout(pending.current.timeout);
+      pending.current.resolve(false);
+      pending.current = null;
+    }, []);
+
+    return (
+      <TutorialScrollContext.Provider value={ensureVisible}>
+        <View ref={viewportRef} collapsable={false} style={[{ flex: 1 }, viewportStyle]}>
+          <ScrollView
+            {...scrollProps}
+            ref={scrollRef}
+            scrollEnabled={tutorialMode ? true : scrollProps.scrollEnabled}
+            style={[{ flex: 1 }, scrollProps.style]}
+            onScroll={(event) => {
+              const offset = event.nativeEvent.contentOffset.y;
+              scrollOffset.current = offset;
+              onScroll?.(event);
+              if (tutorialMode && tutorialScrollRoute) {
+                const step = getTutorialStep(getActiveTutorialStepIndex());
+                const activeTarget = getTutorialTargetForRoute(step, pathname);
+                if (activeTarget) refreshTutorialTargets(tutorialScrollRoute, activeTarget);
+              }
+              finishPendingScroll(offset);
+            }}
+          >
+            {children}
+          </ScrollView>
+        </View>
+      </TutorialScrollContext.Provider>
+    );
+  }
+);
 
 export type TextVariant = keyof typeof Typography;
 
@@ -92,15 +304,19 @@ export function Screen({
   action,
   scroll = true,
   hasBottomNav = true,
+  tutorialScrollRoute,
 }: PropsWithChildren<{
   title?: string;
   eyebrow?: string;
   action?: React.ReactNode;
   scroll?: boolean;
   hasBottomNav?: boolean;
+  tutorialScrollRoute?: string;
 }>) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
+  const pathname = usePathname();
+  const { tutorialMode } = useFinance();
   const showFloatingAdd = useContext(ScaffoldFloatingAddContext);
   const bottomClearance = hasBottomNav
     ? Math.max(Spacing.eight, insets.bottom) +
@@ -112,6 +328,16 @@ export function Screen({
     ? Spacing.sixteen
     : Math.max(Spacing.sixteen, insets.bottom) + Spacing.sixteen;
   const scrollContentBottomPadding = bottomPadding + bottomClearance;
+  const notifyScreenLayout = useCallback(() => {
+    if (!tutorialMode) return;
+    requestAnimationFrame(() => notifyTutorialRouteStable(pathname));
+  }, [pathname, tutorialMode]);
+
+  useEffect(() => {
+    if (!tutorialScrollRoute || pathname !== tutorialScrollRoute) return;
+    const frame = requestAnimationFrame(() => refreshTutorialTargets(tutorialScrollRoute));
+    return () => cancelAnimationFrame(frame);
+  }, [pathname, tutorialScrollRoute]);
 
   const content = (
     <View style={[styles.screenContent, !scroll && styles.screenContentFill]}>
@@ -137,19 +363,27 @@ export function Screen({
   );
 
   return (
-    <SafeAreaView edges={['top']} style={[styles.safe, { backgroundColor: p.background }]}>
-      {scroll ? (
-        <ScrollView
-          contentContainerStyle={{ paddingBottom: scrollContentBottomPadding }}
-          showsVerticalScrollIndicator={false}
-          keyboardShouldPersistTaps="handled"
-        >
-          {content}
-        </ScrollView>
-      ) : (
-        content
-      )}
-    </SafeAreaView>
+    <TutorialScreenRouteContext.Provider value={tutorialScrollRoute}>
+      <SafeAreaView
+        edges={['top']}
+        onLayout={notifyScreenLayout}
+        style={[styles.safe, { backgroundColor: p.background }]}
+      >
+        {scroll ? (
+          <TutorialScrollView
+            tutorialScrollRoute={tutorialScrollRoute}
+            scrollEnabled={!tutorialMode}
+            contentContainerStyle={{ paddingBottom: scrollContentBottomPadding }}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
+            {content}
+          </TutorialScrollView>
+        ) : (
+          content
+        )}
+      </SafeAreaView>
+    </TutorialScreenRouteContext.Provider>
   );
 }
 
@@ -358,6 +592,8 @@ export function BottomNav() {
   const p = usePalette();
   const path = usePathname();
   const insets = useSafeAreaInsets();
+  const { tutorialMode } = useFinance();
+  const tutorialStep = useActiveTutorialStep();
   const bottomOffset = Math.max(Spacing.eight, insets.bottom);
 
   return (
@@ -373,13 +609,24 @@ export function BottomNav() {
     >
       {tabs.map((tab) => {
         const active = tab.path === '/' ? path === '/' : path.startsWith(tab.path);
-        return (
+        const tabContent = (
           <Pressable
-            key={tab.path}
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={tab.label}
             onPress={() => {
+              if (tutorialMode) {
+                const allowed =
+                  (tab.path === '/activity' && tutorialStep.action === 'open-activity') ||
+                  (tab.path === '/insights' && tutorialStep.action === 'open-insights') ||
+                  (tab.path === '/goals' && tutorialStep.action === 'open-goals') ||
+                  (tab.path === '/profile' && tutorialStep.action === 'open-profile');
+                if (!allowed) return;
+                if (tab.path === '/activity') markTutorialAction('open-activity');
+                if (tab.path === '/insights') markTutorialAction('open-insights');
+                if (tab.path === '/goals') markTutorialAction('open-goals');
+                if (tab.path === '/profile') markTutorialAction('open-profile');
+              }
               if (!active) {
                 router.replace(tab.path as never);
               }
@@ -409,6 +656,19 @@ export function BottomNav() {
             </AppText>
           </Pressable>
         );
+        return (
+          <View key={tab.path} style={styles.tabSlot}>
+            {tab.path === '/activity' || tab.path === '/goals'
+              ? <SpotlightTarget
+                  targetId={tab.path === '/activity' ? 'activity-tab' : 'goals-tab'}
+                  route="/"
+                  style={styles.tabSlot}
+                >
+                  {tabContent}
+                </SpotlightTarget>
+              : tabContent}
+          </View>
+        );
       })}
     </View>
   );
@@ -419,23 +679,35 @@ export function FloatingAdd() {
   const onAccent = useAccentForeground();
   const insets = useSafeAreaInsets();
   const bottomOffset = Math.max(Spacing.eight, insets.bottom) + BOTTOM_NAV_HEIGHT + FLOATING_ADD_GAP;
+  const { tutorialMode } = useFinance();
+  const tutorialStep = useActiveTutorialStep();
 
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Add New Spend"
-      onPress={() => router.push('/add')}
-      style={({ pressed }) => [
-        styles.fab,
-        {
-          bottom: bottomOffset,
-          backgroundColor: p.accent,
-          transform: [{ scale: pressed ? 0.94 : 1 }],
-        },
-      ]}
+    <SpotlightTarget
+      targetId="dashboard-add"
+      route="/"
+      spotlightShape="circle"
+      style={[styles.fabContainer, { bottom: bottomOffset }]}
     >
-      <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={24} tintColor={onAccent} />
-    </Pressable>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Add New Spend"
+        onPress={() => {
+          if (tutorialMode && tutorialStep.action !== 'open-add') return;
+          if (tutorialMode) markTutorialAction('open-add');
+          router.push('/add');
+        }}
+        style={({ pressed }) => [
+          styles.fab,
+          {
+            backgroundColor: p.accent,
+            transform: [{ scale: pressed ? 0.94 : 1 }],
+          },
+        ]}
+      >
+        <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={24} tintColor={onAccent} />
+      </Pressable>
+    </SpotlightTarget>
   );
 }
 
@@ -1245,7 +1517,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 22,
-    justifyContent: 'space-around',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     shadowColor: '#000000',
     shadowOffset: { width: 0, height: 6 },
@@ -1253,12 +1525,18 @@ const styles = StyleSheet.create({
     shadowRadius: 14,
     elevation: 8,
   },
+  tabSlot: {
+    flex: 1,
+    minWidth: 0,
+    height: '100%',
+  },
   tab: {
     flex: 1,
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
     gap: Spacing.two,
-    minWidth: 50,
+    minWidth: 0,
     minHeight: 50,
   },
   tabIconBadge: {
@@ -1268,9 +1546,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  fab: {
+  fabContainer: {
     position: 'absolute',
     right: Spacing.twenty,
+    width: FLOATING_ADD_SIZE,
+    height: FLOATING_ADD_SIZE,
+  },
+  fab: {
     width: FLOATING_ADD_SIZE,
     height: FLOATING_ADD_SIZE,
     alignSelf: 'flex-end',
