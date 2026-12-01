@@ -29,15 +29,15 @@ const SLIDES: GallerySlide[] = [
   },
   {
     id: 'flexible-cycles',
-    label: 'v1.4.17 · Cycle Modes',
-    subtitle: 'Reversible Monthly Cycle ↔ No Fixed Cycle switching',
+    label: 'V1.6.12 · Alerts & Popups',
+    subtitle: 'Offline notifications & 20%, 10%, 0% budget threshold alerts',
     cardSpec: {
-      eyebrow: 'NEW IN v1.4.17',
-      title: 'Budgeting Modes',
-      metric: 'Monthly ↔ Flexible',
+      eyebrow: 'NEW IN V1.6.12',
+      title: 'Budget Guardrails',
+      metric: '20% · 10% · 0% Alerts',
       caption:
-        'Switch between Monthly Cycle and No Fixed Cycle anytime—balance and history stay intact.',
-      bullets: ['Reversible transitions', 'Zero history loss', 'Cycle days 1–28'],
+        'Local Android reminders and in-app popups keep you ahead of low, critical, and exhausted budgets.',
+      bullets: ['Offline notifications', 'Smart recovery re-trigger', 'Cycle & flexible modes'],
       dark: false,
     },
   },
@@ -49,15 +49,15 @@ const SLIDES: GallerySlide[] = [
   },
   {
     id: 'optional-logs',
-    label: 'v1.4.17 · Quick Log',
-    subtitle: 'Optional descriptions & synchronized income top-ups',
+    label: 'V1.6.12 · Tutorial Mode',
+    subtitle: '43-step guided walkthrough on isolated demo data',
     cardSpec: {
-      eyebrow: '2-TAP LOGGING',
-      title: 'Optional Notes',
-      metric: 'Unspecified Expense',
+      eyebrow: '43-STEP WALKTHROUGH',
+      title: 'Interactive Tutorial',
+      metric: 'Safe Demo Mode',
       caption:
-        'Leave descriptions blank when in a hurry—entries default cleanly and sync everywhere.',
-      bullets: ['Optional descriptions', 'Income cycle top-ups', 'Dashboard & Activity sync'],
+        'Learn every screen with interactive spotlights while your real financial records stay untouched.',
+      bullets: ['43 guided steps', 'Isolated demo ledger', 'Restart anytime'],
       dark: true,
     },
   },
@@ -162,7 +162,7 @@ function createCardTexture(spec: NonNullable<GallerySlide['cardSpec']>): THREE.C
 
   ctx.fillStyle = muted;
   ctx.font = '500 26px "JetBrains Mono", monospace';
-  ctx.fillText('POCKETPAL · ANDROID v1.4.17', 64, 1210);
+  ctx.fillText('POCKETPAL · ANDROID V1.6.12', 64, 1210);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -573,7 +573,7 @@ export function CurvedGallery3D() {
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 camera={{ position: [0, 0, 5.4], fov: 44 }}
                 gl={{ antialias: true, alpha: true }}
-                aria-label="3D swirling ribbon gallery of PocketPal app screens and v1.4.17 features"
+                aria-label="3D swirling ribbon gallery of PocketPal app screens and V1.6.12 features"
               >
                 <SwirlRibbonScene
                   targetProgress={targetProgress}

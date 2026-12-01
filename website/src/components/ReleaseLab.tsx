@@ -25,11 +25,21 @@ export function ReleaseLab() {
   ]);
 
   const baseBalance = 7450;
+  const cycleAllowance = 10000;
   const delta = entries.reduce(
     (acc, item) => (item.kind === 'income' ? acc + item.amount : acc - item.amount),
     0
   );
   const currentBalance = baseBalance + delta;
+  const remainingPct = Math.max(0, Math.round((currentBalance / cycleAllowance) * 100));
+  const alertState =
+    currentBalance <= 0
+      ? { label: '0% Exhausted Popup', tone: 'bg-clay/15 text-clay border-clay/30' }
+      : remainingPct <= 10
+        ? { label: '10% Critical Popup', tone: 'bg-clay/15 text-clay border-clay/30' }
+        : remainingPct <= 20
+          ? { label: '20% Low Budget Alert', tone: 'bg-ochre/20 text-[#7d5524] border-ochre/40' }
+          : { label: `${remainingPct}% Healthy`, tone: 'bg-mint-soft text-forest border-forest/20' };
 
   const handleLog = (e: React.FormEvent) => {
     e.preventDefault();
@@ -54,17 +64,17 @@ export function ReleaseLab() {
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-2xl">
               <p className="text-xs font-bold tracking-[0.14em] text-forest uppercase">
-                What’s New in v1.4.17
+                What’s New in V1.6.12
               </p>
               <h2
                 id="whats-new-heading"
                 className="mt-2 text-3xl font-bold tracking-tight text-ink sm:text-4xl"
               >
-                Try the latest release improvements
+                Try the V1.6.12 release features
               </h2>
               <p className="mt-3 text-base text-ink-muted">
-                Test how v1.4.17 handles reversible budgeting modes, optional
-                descriptions, income top-ups, and synchronized balances.
+                Test reversible budgeting modes, 2-tap optional logging, and how
+                V1.6.12 triggers 20%, 10%, and 0% budget alert popups.
               </p>
             </div>
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border-subtle bg-paper px-3 py-1.5 font-mono text-xs text-forest">
@@ -137,9 +147,16 @@ export function ReleaseLab() {
                     History preserved
                   </span>
                 </div>
-                <p className="mt-2 font-mono text-2xl font-bold text-ink tabular-nums">
-                  ₹{currentBalance.toLocaleString('en-IN')}.00
-                </p>
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-mono text-2xl font-bold text-ink tabular-nums">
+                    ₹{currentBalance.toLocaleString('en-IN')}.00
+                  </p>
+                  <span
+                    className={`rounded-md border px-2 py-0.5 font-mono text-[11px] font-semibold ${alertState.tone}`}
+                  >
+                    {alertState.label}
+                  </span>
+                </div>
                 <p className="mt-1 text-xs text-ink-muted">
                   {mode === 'monthly'
                     ? 'Tracks daily room against your cycle reset date.'

@@ -151,7 +151,7 @@ export function IntroLoader({ onComplete }: { onComplete?: () => void }) {
     resizeObserver.observe(container);
 
     const start = performance.now();
-    const duration = 1350;
+    const duration = 2800;
     let rafId = 0;
     let lastTime = start;
 
@@ -161,10 +161,12 @@ export function IntroLoader({ onComplete }: { onComplete?: () => void }) {
 
       const elapsed = now - start;
       const t = Math.min(1, elapsed / duration);
-      setPercent(Math.round(t * 100));
+      // Smooth ease-in-out curve so the progress & warp feel deliberate
+      const easedT = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+      setPercent(Math.round(easedT * 100));
 
       if (!document.hidden && renderer) {
-        const speed = (2.8 + t * 2.4) * (dt * 60);
+        const speed = (1.75 + easedT * 1.95) * (dt * 60);
         const posAttr = streakGeo.getAttribute('position') as THREE.BufferAttribute;
 
         for (let i = 0; i < STREAK_COUNT; i++) {
@@ -194,7 +196,7 @@ export function IntroLoader({ onComplete }: { onComplete?: () => void }) {
         window.setTimeout(() => {
           setDone(true);
           onComplete?.();
-        }, 120);
+        }, 260);
       }
     };
 
@@ -227,7 +229,7 @@ export function IntroLoader({ onComplete }: { onComplete?: () => void }) {
           exit={{
             opacity: 0,
             scale: 1.04,
-            transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] },
+            transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] },
           }}
           className="fixed inset-0 z-[100] flex flex-col justify-between overflow-hidden bg-forest-deep text-[#eef3ee]"
         >

@@ -1,13 +1,13 @@
 export const LINKS = {
   repo: 'https://github.com/PriVeer007/PocketPal',
-  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/1.4.17',
+  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/V1.6.12',
   apkDownload:
-    'https://github.com/PriVeer007/PocketPal/releases/download/1.4.17/POCKETPAL.apk',
+    'https://github.com/PriVeer007/PocketPal/releases/download/V1.6.12/PocketPalFullRelease.apk',
   feedbackForm:
     'https://docs.google.com/forms/d/e/1FAIpQLScaCpfu5523qb_Ck7kdXsqP-pq45AMBB8uyY7_C578hS3HqrQ/viewform?usp=dialog',
-  version: 'v1.4.17',
-  apkName: 'POCKETPAL.apk',
-  apkSize: '104.3 MB',
+  version: 'V1.6.12',
+  apkName: 'PocketPalFullRelease.apk',
+  apkSize: '105.6 MB',
 } as const;
 
 export interface NavItem {
@@ -32,21 +32,21 @@ export interface HighlightItem {
 export const HIGHLIGHTS: HighlightItem[] = [
   {
     number: '01',
-    title: 'Monthly or No Fixed Cycle',
+    title: 'Offline Notifications & Check-Ins',
     description:
-      'Switch cleanly between Monthly Cycle and No Fixed Cycle budgeting anytime with balance and history preserved.',
+      'Local Android alerts for budget thresholds and daily check-in reminders across Monthly Cycle and No Fixed Cycle modes.',
   },
   {
     number: '02',
-    title: '5-Second Optional Logging',
+    title: '20%, 10% & 0% Budget Popups',
     description:
-      'Log expenses and income without mandatory descriptions—blank entries default cleanly to Unspecified Expense or Income.',
+      'In-app alerts when your remaining balance hits low, critical, or exhausted thresholds—with smart re-triggering after recovery.',
   },
   {
     number: '03',
-    title: 'Adaptive Pacing & Top-Ups',
+    title: '43-Step Interactive Tutorial',
     description:
-      'Zero-spend days roll over into Adaptive Room, and eligible income top-ups reflect immediately across your active cycle.',
+      'Guided spotlights and real UI walkthroughs using isolated demo data so your actual financial records stay untouched.',
   },
   {
     number: '04',
@@ -65,8 +65,8 @@ export interface InstallStep {
 export const INSTALL_STEPS: InstallStep[] = [
   {
     step: '01',
-    title: 'Download POCKETPAL.apk',
-    detail: 'Grab the verified v1.4.17 Android build (104.3 MB) directly from GitHub Releases.',
+    title: 'Download PocketPalFullRelease.apk',
+    detail: 'Grab the verified V1.6.12 Android build (105.6 MB) directly from GitHub Releases.',
   },
   {
     step: '02',
@@ -80,8 +80,8 @@ export const INSTALL_STEPS: InstallStep[] = [
   },
   {
     step: '04',
-    title: 'Set Currency & Start Offline',
-    detail: 'Pick your currency (INR, USD, EUR, GBP, CAD) and budgeting mode with zero sign-up.',
+    title: 'Follow Tutorial or Start Offline',
+    detail: 'Pick your currency, try the 43-step interactive tutorial with demo data, or start tracking offline.',
   },
 ];
 
@@ -94,7 +94,7 @@ export const TECH_STACK: TechItem[] = [
   { label: 'Mobile Framework', value: 'Expo SDK 58 & React Native' },
   { label: 'Navigation & Types', value: 'Expo Router & TypeScript' },
   { label: 'Local Persistence', value: 'Expo SQLite (Integer Minor Units)' },
-  { label: 'Charts & Motion', value: 'React Native SVG & Reanimated' },
+  { label: 'Alerts & Reminders', value: 'Offline Expo Notifications & Budget Modals' },
   { label: 'Data Portability', value: 'CSV Export & JSON Backup / Restore' },
   { label: 'Privacy Model', value: 'Zero Cloud Telemetry · Zero Bank Links' },
 ];
@@ -107,6 +107,16 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'V1.6.12',
+    date: 'Dec 1, 2026',
+    title: 'Notifications, Budget Popups & 43-Step Interactive Tutorial',
+    notes: [
+      'Notifications: Local Android notifications for budget thresholds and daily check-in reminders across Monthly Cycle and No Fixed Cycle modes—offline with duplicate prevention.',
+      'Popup Alerts: In-app alerts at 20%, 10%, and 0% budget remaining, supporting review/dismiss, re-triggering after recovery, and live updates across expense, income, and savings changes.',
+      'Interactive Tutorial: 43-step guided walkthrough with interactive spotlights, real UI demonstrations, and isolated demo data that protects your actual records.',
+    ],
+  },
   {
     version: 'v1.4.17',
     date: 'Nov 28, 2026',
@@ -126,6 +136,46 @@ export const CHANGELOG: ChangelogEntry[] = [
       'Allowance cycles (1st–28th), Adaptive vs. Fixed daily pacing, and optional spending reflections.',
       'Searchable Activity ledger, Insights donut & calendar heat map, Savings Goals, and Dark Mode.',
       'On-device SQLite storage with CSV export and JSON backup/restore.',
+    ],
+  },
+];
+
+export interface ReleaseFeatureSpotlight {
+  number: string;
+  tag: string;
+  title: string;
+  points: string[];
+}
+
+export const V1612_FEATURES: ReleaseFeatureSpotlight[] = [
+  {
+    number: '01',
+    tag: 'Notifications',
+    title: 'Offline Alerts & Daily Check-Ins',
+    points: [
+      'Local Android notifications for budget thresholds & daily reminders',
+      'Supports Monthly Cycle & No Fixed Cycle modes',
+      'Duplicate prevention & repeated exhaustion handling',
+    ],
+  },
+  {
+    number: '02',
+    tag: 'Popup Alerts',
+    title: '20%, 10% & 0% Budget Guardrails',
+    points: [
+      'In-app popups at low (20%), critical (10%) & exhausted (0%)',
+      'Review or dismiss alerts; re-triggers after budget recovery',
+      'Updates live across expense, income & savings changes',
+    ],
+  },
+  {
+    number: '03',
+    tag: 'Tutorial Mode',
+    title: '43-Step Guided Walkthrough',
+    points: [
+      'Interactive spotlights & real UI demonstrations',
+      'Isolated demo data protects actual financial records',
+      'Restart anytime; safely demos settings & backup flows',
     ],
   },
 ];
@@ -167,9 +217,14 @@ export interface FaqItem {
 
 export const FAQS: FaqItem[] = [
   {
-    question: 'What changed in v1.4.17 (POCKETPAL.apk)?',
+    question: 'What changed in V1.6.12 (PocketPalFullRelease.apk)?',
     answer:
-      'v1.4.17 improves reversible switching between Monthly Cycle and No Fixed Cycle modes, makes transaction descriptions optional (defaulting to "Unspecified Expense" or "Unspecified Income"), fixes income-source persistence and cycle top-ups, and tightens balance consistency across Dashboard, Activity, and Insights.',
+      'V1.6.12 adds offline local Android notifications (budget thresholds and daily check-in reminders), in-app budget popup alerts at 20%, 10%, and 0% remaining, and a 43-step interactive tutorial using isolated demo data.',
+  },
+  {
+    question: 'Does the 43-step tutorial overwrite my real transactions?',
+    answer:
+      'No. Tutorial mode runs on isolated demo data so your actual balances, expenses, and savings goals stay completely protected—you can even restart it anytime from settings.',
   },
   {
     question: 'Does PocketPal require a bank login or account?',
@@ -185,10 +240,5 @@ export const FAQS: FaqItem[] = [
     question: 'Can I export or back up my records?',
     answer:
       'Yes. You can export your expenses as a CSV spreadsheet or create and restore a full JSON database backup directly from the You tab.',
-  },
-  {
-    question: 'Which currencies and themes are supported?',
-    answer:
-      'PocketPal supports INR (₹), USD ($), EUR (€), GBP (£), CAD, and more during setup, along with Device, Light, and Dark appearance modes.',
   },
 ];

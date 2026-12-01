@@ -46,7 +46,7 @@ function drawPocketPalGlassTexture(variant: PaperVariant): THREE.CanvasTexture {
   // Top status bar
   ctx.fillStyle = '#52b792';
   ctx.font = '700 24px "JetBrains Mono", monospace';
-  ctx.fillText('POCKETPAL · v1.4.17', 76, 104);
+  ctx.fillText('POCKETPAL · V1.6.12', 76, 104);
 
   ctx.fillStyle = 'rgba(238, 243, 238, 0.65)';
   ctx.font = '500 22px "JetBrains Mono", monospace';

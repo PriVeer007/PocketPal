@@ -30,6 +30,7 @@ import {
   INSTALL_STEPS,
   LINKS,
   TECH_STACK,
+  V1612_FEATURES,
 } from './data/content';
 
 function HeroFallbackCard() {
@@ -82,7 +83,7 @@ export default function App() {
             >
               <div className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold tracking-wide text-forest shadow-xs">
                 <span className="h-1.5 w-1.5 rounded-full bg-mint" aria-hidden="true" />
-                <span>Android {LINKS.version} · Flexible Cycles &amp; Offline SQLite</span>
+                <span>Android {LINKS.version} · Alerts, Budget Popups &amp; 43-Step Tutorial</span>
               </div>
 
               <h1 className="mt-6 text-balance text-4xl font-bold tracking-[-0.03em] text-ink sm:text-5xl lg:text-[3.5rem] lg:leading-[1.05]">
@@ -435,6 +436,55 @@ export default function App() {
                 </motion.div>
               </AnimatePresence>
             </div>
+
+            {/* V1.6.12 Feature Breakdown */}
+            <Reveal delay={0.08}>
+              <div className="mt-8 rounded-2xl border border-forest/25 bg-mint-soft/30 p-6 sm:p-7">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="font-mono text-[11px] font-bold tracking-[0.14em] text-forest uppercase">
+                      {LINKS.version} · Release Highlights
+                    </p>
+                    <h3 className="mt-1 text-lg font-semibold text-ink">
+                      Shipped in {LINKS.apkName}
+                    </h3>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-forest/25 bg-surface px-3 py-1 font-mono text-[11px] font-semibold text-forest">
+                    <span className="h-1.5 w-1.5 rounded-full bg-mint" aria-hidden="true" />
+                    Live on GitHub Releases
+                  </span>
+                </div>
+
+                <div className="mt-5 grid gap-4 sm:grid-cols-3">
+                  {V1612_FEATURES.map((item) => (
+                    <div
+                      key={item.number}
+                      className="rounded-xl border border-border-subtle bg-surface p-4"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono text-[11px] font-bold text-forest">
+                          {item.number}
+                        </span>
+                        <span className="rounded-md bg-mint-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-forest">
+                          {item.tag}
+                        </span>
+                      </div>
+                      <h4 className="mt-2 text-sm font-semibold text-ink">
+                        {item.title}
+                      </h4>
+                      <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-ink-muted">
+                        {item.points.map((pt) => (
+                          <li key={pt} className="flex items-start gap-2">
+                            <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-forest" aria-hidden="true" />
+                            <span>{pt}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </Reveal>
           </div>
         </section>
 
