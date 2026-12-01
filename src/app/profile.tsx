@@ -4,26 +4,39 @@ import {
   AppText,
   Screen,
   SectionTitle,
+  SpotlightTarget,
   Surface,
   ui,
   useAccentForeground,
   usePalette,
 } from "@/components/app-ui";
 import { Spacing } from "@/constants/theme";
+import { requestBudgetModeConfirmation } from "@/budget-mode-confirmation.mjs";
 import {
   currencyDigits,
   generateBackupJSON,
   generateExpensesCSV,
-  isNoCycleBudgetActive,
+  getBudgetModeState,
   nextCycleStart,
   toMinorUnits,
 } from "@/finance.mjs";
+import {
+  getNotificationPermissionStatus,
+  reconcileDailyCheckInNotification,
+  requestNotificationPermission,
+} from "@/notifications";
 import { CATEGORIES, Category, useFinance } from "@/store";
+import { markTutorialAction } from "@/tutorial-state-machine.mjs";
+import DateTimePicker, {
+  DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { SymbolView } from "expo-symbols";
+import { useEffect, useRef, useState } from "react";
 import {
   Alert,
   Linking,
+  Platform,
   Pressable,
   Share,
   StyleSheet,
@@ -31,12 +44,6 @@ import {
   TextInput,
   View,
 } from "react-native";
-import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
-import {
-  getNotificationPermissionStatus,
-  reconcileDailyCheckInNotification,
-  requestNotificationPermission,
-} from '@/notifications';
 
 function formatMinorToInput(minor: number, currency: string) {
   const digits = currencyDigits(currency);
@@ -50,7 +57,10 @@ export default function ProfileScreen() {
   useEffect(() => {
     const nextDay = new Date();
     nextDay.setHours(24, 0, 0, 0);
-    const timeout = setTimeout(() => setNow(new Date()), nextDay.getTime() - Date.now() + 1);
+    const timeout = setTimeout(
+      () => setNow(new Date()),
+      nextDay.getTime() - Date.now() + 1,
+    );
     return () => clearTimeout(timeout);
   }, [now]);
   const {
@@ -65,6 +75,8 @@ export default function ProfileScreen() {
     savePreferences,
     saveBudget,
     resetAllData,
+    startTutorial,
+    tutorialMode,
   } = useFinance();
 
   const [name, setName] = useState(preferences.name);
@@ -84,15 +96,21 @@ export default function ProfileScreen() {
   );
   const [showReminderPicker, setShowReminderPicker] = useState(false);
   const [budgetModeSaving, setBudgetModeSaving] = useState(false);
+  const budgetModeState = getBudgetModeState(preferences, now);
   const isMonthlyCycleScheduled =
-    preferences.budgetingMode === "monthly_cycle" &&
-    isNoCycleBudgetActive(preferences, now) &&
-    preferences.monthlyEffectiveAt !== null;
+    budgetModeState.scheduledMode === "monthly_cycle";
 
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const tutorialStartingRef = useRef(false);
 
   const exportCSV = async () => {
+    if (tutorialMode) {
+      setNotice(
+        "Exports are paused during the tutorial; demo records are not included.",
+      );
+      return;
+    }
     try {
       const csv = generateExpensesCSV(expenses, preferences.currency);
       await Share.share({
@@ -106,6 +124,12 @@ export default function ProfileScreen() {
   };
 
   const exportJSON = async () => {
+    if (tutorialMode) {
+      setNotice(
+        "Backups are paused during the tutorial; demo records are not included.",
+      );
+      return;
+    }
     try {
       const backup = generateBackupJSON(
         preferences,
@@ -127,6 +151,10 @@ export default function ProfileScreen() {
   };
 
   const handleResetAllData = () => {
+    if (tutorialMode) {
+      setNotice("Reset All Data is preview-blocked during this tutorial.");
+      return;
+    }
     Alert.alert(
       "Reset All Data?",
       "All local SQLite records (expenses, incomes, zero-spend days, goals, and budgets) will be permanently cleared from this device.",
@@ -136,11 +164,35 @@ export default function ProfileScreen() {
           text: "Reset Everything",
           style: "destructive",
           onPress: () => {
-            void resetAllData();
+            void resetAllData().catch((resetError: unknown) => {
+              setError(
+                resetError instanceof Error
+                  ? `Could not reset all data. ${resetError.message}`
+                  : "Could not reset all data.",
+              );
+            });
           },
         },
       ],
     );
+  };
+
+  const openTutorial = async () => {
+    if (tutorialStartingRef.current) return;
+    tutorialStartingRef.current = true;
+    try {
+      setError("");
+      await startTutorial();
+      router.push("./tutorial?source=profile");
+    } catch (tutorialError) {
+      setError(
+        tutorialError instanceof Error
+          ? `Could not start the tutorial. ${tutorialError.message}`
+          : "Could not start the tutorial.",
+      );
+    } finally {
+      tutorialStartingRef.current = false;
+    }
   };
 
   const saveAllowance = async () => {
@@ -193,75 +245,92 @@ export default function ProfileScreen() {
     try {
       await savePreferences({ cycleStartDay: day });
       setError("");
-      setNotice(`Allowance cycle now starts on day ${day}.`);
+      setNotice(
+        budgetModeState.scheduledMode === "monthly_cycle"
+          ? `Scheduled Monthly Cycle will begin on ${nextCycleStart(new Date(), day).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`
+          : `Allowance cycle now starts on day ${day}.`,
+      );
     } catch {
       setError("Could not update cycle start day.");
     }
   };
 
   const changeBudgetingMode = (mode: "monthly_cycle" | "no_cycle") => {
-    if (mode === preferences.budgetingMode || budgetModeSaving) return;
+    if (
+      (mode === budgetModeState.activeMode &&
+        budgetModeState.scheduledMode === null) ||
+      budgetModeSaving
+    ) return;
     if (mode === "no_cycle") {
-      Alert.alert(
-        "Switch To No Fixed Cycle?",
-        "Your current available balance will become the opening balance. Income, expenses, and savings activity recorded from now on will update it without a monthly reset.",
-        [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Switch Mode",
-            onPress: () => {
-              setBudgetModeSaving(true);
-              void savePreferences({ budgetingMode: "no_cycle" })
-                .then(() => {
-                  setError("");
-                  setNotice("No Fixed Cycle budgeting enabled.");
-                })
-                .catch(() => setError("Could not change budgeting mode."))
-                .finally(() => setBudgetModeSaving(false));
-            },
-          },
-        ],
-      );
+      const confirmSwitch = () => {
+        setBudgetModeSaving(true);
+        void savePreferences({ budgetingMode: "no_cycle" })
+          .then(() => {
+            setError("");
+            setNotice("No Fixed Cycle budgeting enabled.");
+            if (tutorialMode) markTutorialAction("preview-budget-mode");
+          })
+          .catch(() => setError("Could not change budgeting mode."))
+          .finally(() => setBudgetModeSaving(false));
+      };
+      const message =
+        "Your current available balance will become the opening balance. Your existing Monthly Cycle, transaction history, and savings records will be preserved. New income, expenses, and savings activity will update this balance without a monthly reset.";
+      requestBudgetModeConfirmation({
+        platform: Platform.OS,
+        title: "Switch To No Fixed Cycle?",
+        message,
+        confirmLabel: "Switch Mode",
+        onConfirm: confirmSwitch,
+        confirmInBrowser: (prompt) => window.confirm(prompt),
+        showNativeAlert: (title, alertMessage, buttons) =>
+          Alert.alert(title, alertMessage, buttons),
+      });
       return;
     }
 
     const parsed = Number(allowance.replace(/,/g, ""));
     const allowanceMinor = toMinorUnits(parsed, preferences.currency);
     if (!allowanceMinor) {
-      setError("Set a monthly allowance greater than zero before switching modes.");
+      setError(
+        "Set a monthly allowance greater than zero before switching modes.",
+      );
       return;
     }
-    const effectiveDate = nextCycleStart(new Date(), preferences.cycleStartDay);
-    Alert.alert(
-      "Schedule Monthly Cycle?",
-      `Monthly Cycle will begin on ${effectiveDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}. Until then, No Fixed Cycle remains active and your current balance continues to update. The configured allowance starts on that reset date; unused balance will not carry into later cycles.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Schedule",
-          onPress: () => {
-            setBudgetModeSaving(true);
-            void savePreferences({
-              budgetingMode: "monthly_cycle",
-              allowanceMinor,
-            })
-              .then(() => {
-                setError("");
-                setNotice(
-                  `Monthly Cycle scheduled for ${effectiveDate.toLocaleDateString(undefined, { month: "short", day: "numeric" })}.`
-                );
-              })
-              .catch(() => setError("Could not change budgeting mode."))
-              .finally(() => setBudgetModeSaving(false));
-          },
-        },
-      ],
-    );
+    const resetDate = nextCycleStart(new Date(), preferences.cycleStartDay);
+    const message =
+      "Monthly Cycle will resume immediately using your saved allowance and existing reset schedule. Existing spending, income, savings, and transaction history remain unchanged; current-cycle spending is not reset.";
+    const confirmSwitch = () => {
+      setBudgetModeSaving(true);
+      void savePreferences({
+        budgetingMode: "monthly_cycle",
+        allowanceMinor,
+      })
+        .then(() => {
+          setError("");
+          setNotice(
+            `Monthly Cycle resumed. Your current cycle resets on ${resetDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`,
+          );
+          if (tutorialMode) markTutorialAction("preview-budget-mode");
+        })
+        .catch(() => setError("Could not change budgeting mode."))
+        .finally(() => setBudgetModeSaving(false));
+    };
+    requestBudgetModeConfirmation({
+      platform: Platform.OS,
+      title: "Switch To Monthly Cycle?",
+      message,
+      confirmLabel: "Switch Mode",
+      onConfirm: confirmSwitch,
+      confirmInBrowser: (prompt) => window.confirm(prompt),
+      showNativeAlert: (title, alertMessage, buttons) =>
+        Alert.alert(title, alertMessage, buttons),
+    });
   };
 
   const changeAppearance = async (mode: "system" | "light" | "dark") => {
     try {
       await savePreferences({ themeMode: mode });
+      if (tutorialMode) markTutorialAction("preview-theme");
       setError("");
       setNotice("Appearance updated.");
     } catch {
@@ -280,59 +349,111 @@ export default function ProfileScreen() {
   };
 
   const changeBudgetNotifications = async (enabled: boolean) => {
+    if (tutorialMode) {
+      await savePreferences({ budgetNotificationsEnabled: enabled });
+      setNotice(
+        "Tutorial preview: budget notification preference changed without Android permission.",
+      );
+      return;
+    }
     if (enabled) {
       const status = await getNotificationPermissionStatus();
-      if (status !== 'granted') {
+      if (status !== "granted") {
         const requested = await requestNotificationPermission();
-        if (requested !== 'granted') {
-          setError('Android notification permission was denied. Budget alerts will remain disabled.');
+        if (requested !== "granted") {
+          setError(
+            "Android notification permission was denied. Budget alerts will remain disabled.",
+          );
           await savePreferences({ budgetNotificationsEnabled: false });
           return;
         }
       }
     }
     await savePreferences({ budgetNotificationsEnabled: enabled });
-    setNotice(enabled ? 'Budget notifications enabled.' : 'Budget notifications disabled.');
+    setNotice(
+      enabled
+        ? "Budget notifications enabled."
+        : "Budget notifications disabled.",
+    );
   };
 
   const changeInAppAlerts = async (enabled: boolean) => {
     await savePreferences({ inAppBudgetAlertsEnabled: enabled });
-    setNotice(enabled ? 'In-app budget pop-ups enabled.' : 'In-app budget pop-ups disabled.');
+    setNotice(
+      enabled
+        ? "In-app budget pop-ups enabled."
+        : "In-app budget pop-ups disabled.",
+    );
   };
 
   const changeDailyReminder = async (enabled: boolean) => {
+    if (tutorialMode) {
+      await savePreferences({ dailyCheckInEnabled: enabled });
+      setNotice("Tutorial preview: daily reminder changed without scheduling.");
+      return;
+    }
     if (enabled) {
       const status = await getNotificationPermissionStatus();
-      if (status !== 'granted') {
+      if (status !== "granted") {
         const requested = await requestNotificationPermission();
-        if (requested !== 'granted') {
-          setError('Android notification permission was denied. The reminder was not enabled.');
+        if (requested !== "granted") {
+          setError(
+            "Android notification permission was denied. The reminder was not enabled.",
+          );
           await savePreferences({ dailyCheckInEnabled: false });
-          await reconcileDailyCheckInNotification(false, preferences.dailyCheckInHour, preferences.dailyCheckInMinute);
+          await reconcileDailyCheckInNotification(
+            false,
+            preferences.dailyCheckInHour,
+            preferences.dailyCheckInMinute,
+          );
           return;
         }
       }
     }
     await savePreferences({ dailyCheckInEnabled: enabled });
-    await reconcileDailyCheckInNotification(enabled, preferences.dailyCheckInHour, preferences.dailyCheckInMinute);
-    setNotice(enabled ? 'Daily check-in reminder enabled.' : 'Daily check-in reminder disabled.');
+    await reconcileDailyCheckInNotification(
+      enabled,
+      preferences.dailyCheckInHour,
+      preferences.dailyCheckInMinute,
+    );
+    setNotice(
+      enabled
+        ? "Daily check-in reminder enabled."
+        : "Daily check-in reminder disabled.",
+    );
   };
 
-  const changeReminderTime = async (event: DateTimePickerEvent, selected?: Date) => {
+  const changeReminderTime = async (
+    event: DateTimePickerEvent,
+    selected?: Date,
+  ) => {
     setShowReminderPicker(false);
-    if (event.type === 'dismissed' || !selected) return;
+    if (event.type === "dismissed" || !selected) return;
     const hour = selected.getHours();
     const minute = selected.getMinutes();
-    await savePreferences({ dailyCheckInHour: hour, dailyCheckInMinute: minute });
+    await savePreferences({
+      dailyCheckInHour: hour,
+      dailyCheckInMinute: minute,
+    });
+    if (tutorialMode) {
+      setNotice("Tutorial preview: reminder time changed without scheduling.");
+      return;
+    }
     if (preferences.dailyCheckInEnabled) {
       await reconcileDailyCheckInNotification(true, hour, minute);
     }
-    setNotice(`Check-in reminder set for ${selected.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}.`);
+    setNotice(
+      `Check-in reminder set for ${selected.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}.`,
+    );
   };
 
   return (
     <AppScaffold showFloatingAdd={false}>
-      <Screen eyebrow="Your Setup" title="Profile & Settings">
+      <Screen
+        tutorialScrollRoute="/profile"
+        eyebrow="Your Setup"
+        title="Profile & Settings"
+      >
         {/* Profile Card */}
         <Surface>
           <View style={[ui.row, { gap: Spacing.twelve }]}>
@@ -408,146 +529,204 @@ export default function ProfileScreen() {
         ) : null}
 
         {/* Budgeting Mode */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Budgeting Mode"
-            detail={
-              isMonthlyCycleScheduled
-                ? "Monthly Cycle is scheduled; No Fixed Cycle remains active until the reset date."
-                : "Choose whether your available balance follows a monthly allowance cycle."
-            }
-          />
-          <Surface style={{ gap: Spacing.twelve }}>
-            {([
-              { id: "monthly_cycle" as const, label: "Monthly Cycle" },
-              { id: "no_cycle" as const, label: "No Fixed Cycle" },
-            ]).map((option) => {
-              const active = preferences.budgetingMode === option.id;
-              return (
-                <Pressable
-                  key={option.id}
-                  onPress={() => changeBudgetingMode(option.id)}
-                  disabled={budgetModeSaving}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active, disabled: budgetModeSaving }}
-                  style={[
-                    styles.cycleChip,
-                    {
-                      backgroundColor: active ? p.accent : p.backgroundSelected,
-                      borderColor: active ? p.accent : p.border,
-                      borderWidth: 1,
-                      alignSelf: "flex-start",
-                    },
-                  ]}
-                >
-                  <AppText
-                    variant="captionMedium"
-                    color={active ? onAccent : p.text}
+        <SpotlightTarget targetId="profile-budget-mode">
+          <View style={{ gap: Spacing.twelve }}>
+            <SectionTitle
+              title="Budgeting Mode"
+              detail={
+                isMonthlyCycleScheduled
+                  ? "A previously scheduled Monthly Cycle activates on the reset date. Select Monthly Cycle to resume it immediately."
+                  : "Choose whether your available balance follows a monthly allowance cycle."
+              }
+            />
+            <Surface style={{ gap: Spacing.twelve }}>
+              {[
+                { id: "monthly_cycle" as const, label: "Monthly Cycle" },
+                { id: "no_cycle" as const, label: "No Fixed Cycle" },
+              ].map((option) => {
+                const active = budgetModeState.activeMode === option.id;
+                return (
+                  <Pressable
+                    key={option.id}
+                    onPress={() => changeBudgetingMode(option.id)}
+                    disabled={budgetModeSaving}
+                    accessibilityRole="button"
+                    accessibilityState={{
+                      selected: active,
+                      disabled: budgetModeSaving,
+                    }}
+                    style={[
+                      styles.cycleChip,
+                      {
+                        backgroundColor: active
+                          ? p.accent
+                          : p.backgroundSelected,
+                        borderColor: active ? p.accent : p.border,
+                        borderWidth: 1,
+                        alignSelf: "flex-start",
+                      },
+                    ]}
                   >
-                    {option.label}
+                    <AppText
+                      variant="captionMedium"
+                      color={active ? onAccent : p.text}
+                    >
+                      {option.label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+              {isMonthlyCycleScheduled && budgetModeState.effectiveAt ? (
+                <Surface
+                  style={{ gap: Spacing.four, backgroundColor: p.accentSoft }}
+                >
+                  <AppText variant="bodyMedium" weight="700" color={p.accent}>
+                    Monthly Cycle Scheduled
                   </AppText>
-                </Pressable>
-              );
-            })}
-            {isMonthlyCycleScheduled && preferences.monthlyEffectiveAt ? (
-              <Surface style={{ gap: Spacing.four, backgroundColor: p.accentSoft }}>
-                <AppText variant="bodyMedium" weight="700" color={p.accent}>
-                  Monthly Cycle Scheduled
-                </AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Your monthly cycle begins on {new Date(preferences.monthlyEffectiveAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}. Your current balance remains active until then.
-                </AppText>
-              </Surface>
-            ) : null}
-          </Surface>
-        </View>
+                  <AppText variant="caption" color={p.textSecondary}>
+                    Your existing Monthly Cycle will activate on{" "}
+                    {budgetModeState.effectiveAt.toLocaleDateString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      year: "numeric",
+                    })}
+                    . No Fixed Cycle remains active until then. Select Monthly Cycle above to resume it now.
+                  </AppText>
+                </Surface>
+              ) : null}
+            </Surface>
+          </View>
+        </SpotlightTarget>
 
         {/* Budget and check-in notifications */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle title="Alerts & Reminders" detail="Configure budget warnings and daily check-ins independently." />
-          <Surface style={{ gap: Spacing.sixteen }}>
-            <View style={[ui.row, { gap: Spacing.twelve }]}>
-              <View style={{ flex: 1, gap: Spacing.four }}>
-                <AppText variant="bodyMedium" weight="700">Budget Alerts</AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Android notifications at 20%, 10%, and 0% remaining.
-                </AppText>
+        <SpotlightTarget targetId="profile-reminders">
+          <View style={{ gap: Spacing.twelve }}>
+            <SectionTitle
+              title="Alerts & Reminders"
+              detail="Configure budget warnings and daily check-ins independently."
+            />
+            <Surface style={{ gap: Spacing.sixteen }}>
+              <View style={[ui.row, { gap: Spacing.twelve }]}>
+                <View style={{ flex: 1, gap: Spacing.four }}>
+                  <AppText variant="bodyMedium" weight="700">
+                    Budget Alerts
+                  </AppText>
+                  <AppText variant="caption" color={p.textSecondary}>
+                    Android notifications at 20%, 10%, and 0% remaining.
+                  </AppText>
+                </View>
+                <Switch
+                  value={preferences.budgetNotificationsEnabled}
+                  onValueChange={(enabled) => {
+                    void changeBudgetNotifications(enabled);
+                  }}
+                  trackColor={{ false: p.backgroundSelected, true: p.accent }}
+                  thumbColor="#FFFFFF"
+                />
               </View>
-              <Switch
-                value={preferences.budgetNotificationsEnabled}
-                onValueChange={(enabled) => { void changeBudgetNotifications(enabled); }}
-                trackColor={{ false: p.backgroundSelected, true: p.accent }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-            <View style={[ui.row, { gap: Spacing.twelve }]}>
-              <View style={{ flex: 1, gap: Spacing.four }}>
-                <AppText variant="bodyMedium" weight="700">In-App Budget Pop-Ups</AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Show an interactive budget warning inside PocketPal.
-                </AppText>
+              <View style={[ui.row, { gap: Spacing.twelve }]}>
+                <View style={{ flex: 1, gap: Spacing.four }}>
+                  <AppText variant="bodyMedium" weight="700">
+                    In-App Budget Pop-Ups
+                  </AppText>
+                  <AppText variant="caption" color={p.textSecondary}>
+                    Show an interactive budget warning inside PocketPal.
+                  </AppText>
+                </View>
+                <Switch
+                  value={preferences.inAppBudgetAlertsEnabled}
+                  onValueChange={(enabled) => {
+                    void changeInAppAlerts(enabled);
+                  }}
+                  trackColor={{ false: p.backgroundSelected, true: p.accent }}
+                  thumbColor="#FFFFFF"
+                />
               </View>
-              <Switch
-                value={preferences.inAppBudgetAlertsEnabled}
-                onValueChange={(enabled) => { void changeInAppAlerts(enabled); }}
-                trackColor={{ false: p.backgroundSelected, true: p.accent }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-            <View style={[ui.row, { gap: Spacing.twelve }]}>
-              <View style={{ flex: 1, gap: Spacing.four }}>
-                <AppText variant="bodyMedium" weight="700">Daily Check-In Reminder</AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Daily reminder to record spending or mark a Zero-Spend Day.
-                </AppText>
+              <View style={[ui.row, { gap: Spacing.twelve }]}>
+                <View style={{ flex: 1, gap: Spacing.four }}>
+                  <AppText variant="bodyMedium" weight="700">
+                    Daily Check-In Reminder
+                  </AppText>
+                  <AppText variant="caption" color={p.textSecondary}>
+                    Daily reminder to record spending or mark a Zero-Spend Day.
+                  </AppText>
+                </View>
+                <Switch
+                  value={preferences.dailyCheckInEnabled}
+                  onValueChange={(enabled) => {
+                    void changeDailyReminder(enabled);
+                  }}
+                  trackColor={{ false: p.backgroundSelected, true: p.accent }}
+                  thumbColor="#FFFFFF"
+                />
               </View>
-              <Switch
-                value={preferences.dailyCheckInEnabled}
-                onValueChange={(enabled) => { void changeDailyReminder(enabled); }}
-                trackColor={{ false: p.backgroundSelected, true: p.accent }}
-                thumbColor="#FFFFFF"
-              />
-            </View>
-            <Pressable
-              onPress={() => setShowReminderPicker(true)}
-              accessibilityRole="button"
-              style={[styles.reminderTime, { backgroundColor: p.backgroundSelected, borderColor: p.border }]}
-            >
-              <AppText variant="caption" color={p.textSecondary}>Reminder time</AppText>
-              <AppText variant="bodyMedium" weight="700">
-                {new Date(2000, 0, 1, preferences.dailyCheckInHour, preferences.dailyCheckInMinute).toLocaleTimeString(undefined, {
-                  hour: 'numeric',
-                  minute: '2-digit',
-                })}
-              </AppText>
-            </Pressable>
-            {showReminderPicker ? (
-              <DateTimePicker
-                value={new Date(2000, 0, 1, preferences.dailyCheckInHour, preferences.dailyCheckInMinute)}
-                mode="time"
-                is24Hour={false}
-                display="default"
-                onChange={changeReminderTime}
-              />
-            ) : null}
-            <Pressable
-              onPress={() => {
-                void Linking.openSettings();
-              }}
-              accessibilityRole="button"
-              style={ui.textAction}
-            >
-              <AppText variant="captionMedium" color={p.accent}>Open Android notification settings</AppText>
-            </Pressable>
-          </Surface>
-        </View>
+              <Pressable
+                onPress={() => setShowReminderPicker(true)}
+                accessibilityRole="button"
+                style={[
+                  styles.reminderTime,
+                  {
+                    backgroundColor: p.backgroundSelected,
+                    borderColor: p.border,
+                  },
+                ]}
+              >
+                <AppText variant="caption" color={p.textSecondary}>
+                  Reminder time
+                </AppText>
+                <AppText variant="bodyMedium" weight="700">
+                  {new Date(
+                    2000,
+                    0,
+                    1,
+                    preferences.dailyCheckInHour,
+                    preferences.dailyCheckInMinute,
+                  ).toLocaleTimeString(undefined, {
+                    hour: "numeric",
+                    minute: "2-digit",
+                  })}
+                </AppText>
+              </Pressable>
+              {showReminderPicker ? (
+                <DateTimePicker
+                  value={
+                    new Date(
+                      2000,
+                      0,
+                      1,
+                      preferences.dailyCheckInHour,
+                      preferences.dailyCheckInMinute,
+                    )
+                  }
+                  mode="time"
+                  is24Hour={false}
+                  display="default"
+                  onChange={changeReminderTime}
+                />
+              ) : null}
+              <Pressable
+                onPress={() => {
+                  void Linking.openSettings();
+                }}
+                accessibilityRole="button"
+                style={ui.textAction}
+              >
+                <AppText variant="captionMedium" color={p.accent}>
+                  Open Android notification settings
+                </AppText>
+              </Pressable>
+            </Surface>
+          </View>
+        </SpotlightTarget>
 
         {/* Allowance & Cycle */}
         <View style={{ gap: Spacing.twelve }}>
           <SectionTitle
             title="Monthly Allowance"
             detail={
-              preferences.budgetingMode === "monthly_cycle"
+              budgetModeState.scheduledMode === "monthly_cycle" && budgetModeState.effectiveAt
+                ? `The monthly allowance becomes active on ${budgetModeState.effectiveAt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`
+                : budgetModeState.activeMode === "monthly_cycle"
                 ? "The recurring amount you plan your everyday spending around."
                 : "Configure this amount before switching to Monthly Cycle."
             }
@@ -671,44 +850,46 @@ export default function ProfileScreen() {
         </View>
 
         {/* Appearance Mode */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Appearance"
-            detail="Follows system appearance by default"
-          />
-          <Surface style={styles.appearanceRow}>
-            {(["system", "light", "dark"] as const).map((mode) => {
-              const active = preferences.themeMode === mode;
-              const label =
-                mode === "system"
-                  ? "Device"
-                  : mode[0].toUpperCase() + mode.slice(1);
-              return (
-                <Pressable
-                  key={mode}
-                  onPress={() => {
-                    void changeAppearance(mode);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  style={[
-                    styles.appearanceOption,
-                    {
-                      backgroundColor: active ? p.accent : "transparent",
-                    },
-                  ]}
-                >
-                  <AppText
-                    variant="captionMedium"
-                    color={active ? onAccent : p.text}
+        <SpotlightTarget targetId="profile-theme">
+          <View style={{ gap: Spacing.twelve }}>
+            <SectionTitle
+              title="Appearance"
+              detail="Follows system appearance by default"
+            />
+            <Surface style={styles.appearanceRow}>
+              {(["system", "light", "dark"] as const).map((mode) => {
+                const active = preferences.themeMode === mode;
+                const label =
+                  mode === "system"
+                    ? "Device"
+                    : mode[0].toUpperCase() + mode.slice(1);
+                return (
+                  <Pressable
+                    key={mode}
+                    onPress={() => {
+                      void changeAppearance(mode);
+                    }}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: active }}
+                    style={[
+                      styles.appearanceOption,
+                      {
+                        backgroundColor: active ? p.accent : "transparent",
+                      },
+                    ]}
                   >
-                    {label}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </Surface>
-        </View>
+                    <AppText
+                      variant="captionMedium"
+                      color={active ? onAccent : p.text}
+                    >
+                      {label}
+                    </AppText>
+                  </Pressable>
+                );
+              })}
+            </Surface>
+          </View>
+        </SpotlightTarget>
 
         {/* Daily Budget Pacing Mode */}
         <View style={{ gap: Spacing.twelve }}>
@@ -794,6 +975,63 @@ export default function ProfileScreen() {
           </AppText>
         </Surface>
 
+        {/* Tutorial */}
+        <View style={{ gap: Spacing.twelve }}>
+          <SectionTitle
+            title="Learn PocketPal"
+            detail="A quick guided tour of the app"
+          />
+          <Surface
+            onPress={() => {
+              void openTutorial();
+            }}
+            accessibilityLabel="Tutorial. Learn how to use PocketPal."
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: Spacing.twelve,
+            }}
+          >
+            <View
+              style={{
+                width: 42,
+                height: 42,
+                borderRadius: 14,
+                backgroundColor: p.accentSoft,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <SymbolView
+                name={{
+                  ios: "book.closed.fill",
+                  android: "menu_book",
+                  web: "menu_book",
+                }}
+                size={21}
+                tintColor={p.accent}
+              />
+            </View>
+            <View style={{ flex: 1, gap: Spacing.four }}>
+              <AppText variant="bodyMedium" weight="700">
+                Tutorial
+              </AppText>
+              <AppText variant="caption" color={p.textSecondary}>
+                Learn how to use PocketPal
+              </AppText>
+            </View>
+            <SymbolView
+              name={{
+                ios: "chevron.right",
+                android: "chevron_right",
+                web: "chevron_right",
+              }}
+              size={17}
+              tintColor={p.textSecondary}
+            />
+          </Surface>
+        </View>
+
         {/* About Section */}
         <View style={{ gap: Spacing.twelve }}>
           <SectionTitle
@@ -819,7 +1057,7 @@ export default function ProfileScreen() {
               <View style={{ flex: 1 }}>
                 <AppText variant="headline">PocketPal</AppText>
                 <AppText variant="caption" color={p.textSecondary}>
-                  Version 1.4.17 · Offline Edition
+                  Version 1.6.12 · Offline Edition
                 </AppText>
               </View>
             </View>
@@ -884,77 +1122,89 @@ export default function ProfileScreen() {
         </View>
 
         {/* Data Portability & Backup */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Data & Offline Backup"
-            detail="Export your records anytime or create portable backups"
-          />
-          <Surface style={{ gap: Spacing.twelve }}>
-            <View style={{ gap: Spacing.four }}>
-              <AppText variant="headline">Export Spreadsheet (CSV)</AppText>
-              <AppText variant="caption" color={p.textSecondary}>
-                Open your spending history in Excel, Google Sheets, or Numbers.
-              </AppText>
-            </View>
-            <ActionButton
-              label="Share Expenses As CSV"
-              variant="quiet"
-              onPress={() => {
-                void exportCSV();
-              }}
+        <SpotlightTarget targetId="profile-backup">
+          <View style={{ gap: Spacing.twelve }}>
+            <SectionTitle
+              title="Data & Offline Backup"
+              detail="Export your records anytime or create portable backups"
             />
+            <Surface style={{ gap: Spacing.twelve }}>
+              <View style={{ gap: Spacing.four }}>
+                <AppText variant="headline">Export Spreadsheet (CSV)</AppText>
+                <AppText variant="caption" color={p.textSecondary}>
+                  Open your spending history in Excel, Google Sheets, or
+                  Numbers.
+                </AppText>
+              </View>
+              <ActionButton
+                label="Share Expenses As CSV"
+                variant="quiet"
+                onPress={() => {
+                  void exportCSV();
+                }}
+              />
 
-            <View
-              style={{
-                height: StyleSheet.hairlineWidth,
-                backgroundColor: p.border,
-                marginVertical: Spacing.four,
-              }}
-            />
+              <View
+                style={{
+                  height: StyleSheet.hairlineWidth,
+                  backgroundColor: p.border,
+                  marginVertical: Spacing.four,
+                }}
+              />
 
-            <View style={{ gap: Spacing.four }}>
-              <AppText variant="headline">Full Database Backup (JSON)</AppText>
-              <AppText variant="caption" color={p.textSecondary}>
-                Save an offline snapshot of your preferences, spends, and goals.
-              </AppText>
-            </View>
-            <ActionButton
-              label="Export Database Backup"
-              variant="quiet"
-              onPress={() => {
-                void exportJSON();
-              }}
-            />
+              <View style={{ gap: Spacing.four }}>
+                <AppText variant="headline">
+                  Full Database Backup (JSON)
+                </AppText>
+                <AppText variant="caption" color={p.textSecondary}>
+                  Save an offline snapshot of your preferences, spends, and
+                  goals.
+                </AppText>
+              </View>
+              <ActionButton
+                label="Export Database Backup"
+                variant="quiet"
+                onPress={() => {
+                  void exportJSON();
+                }}
+              />
 
-            <ActionButton
-              label="Restore From JSON Backup"
-              variant="quiet"
-              onPress={() => {
-                router.push("/restore");
-              }}
-            />
+              <ActionButton
+                label="Restore From JSON Backup"
+                variant="quiet"
+                onPress={() => {
+                  if (tutorialMode) {
+                    setNotice(
+                      "Restore is disabled while the tutorial demo is active.",
+                    );
+                    return;
+                  }
+                  router.push("/restore");
+                }}
+              />
 
-            <View
-              style={{
-                height: StyleSheet.hairlineWidth,
-                backgroundColor: p.border,
-                marginVertical: Spacing.four,
-              }}
-            />
+              <View
+                style={{
+                  height: StyleSheet.hairlineWidth,
+                  backgroundColor: p.border,
+                  marginVertical: Spacing.four,
+                }}
+              />
 
-            <View style={{ gap: Spacing.four }}>
-              <AppText variant="headline">Reset All Records</AppText>
-              <AppText variant="caption" color={p.textSecondary}>
-                Clear all SQLite data and start fresh for a new semester.
-              </AppText>
-            </View>
-            <ActionButton
-              label="Reset All Data"
-              variant="danger"
-              onPress={handleResetAllData}
-            />
-          </Surface>
-        </View>
+              <View style={{ gap: Spacing.four }}>
+                <AppText variant="headline">Reset All Records</AppText>
+                <AppText variant="caption" color={p.textSecondary}>
+                  Clear all SQLite data and start fresh for a new semester.
+                </AppText>
+              </View>
+              <ActionButton
+                label="Reset All Data"
+                variant="danger"
+                onPress={handleResetAllData}
+              />
+            </Surface>
+          </View>
+        </SpotlightTarget>
 
         {/* Privacy & Storage Transparency */}
         <Surface style={{ gap: Spacing.four }}>

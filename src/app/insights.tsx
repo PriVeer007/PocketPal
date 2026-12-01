@@ -13,6 +13,7 @@ import {
   SectionTitle,
   Surface,
   ui,
+  SpotlightTarget,
   useAccentForeground,
   usePalette,
 } from '@/components/app-ui';
@@ -25,7 +26,7 @@ import {
   dailySpendTrend,
   formatMoney,
   goalLedgerSummaryForPeriod,
-  isNoCycleBudgetActive,
+  getBudgetModeState,
   localDateKey,
   monthlySpendTrend,
   reconcileGoalBalances,
@@ -35,6 +36,7 @@ import {
 } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 
 type InsightTab = 'overview' | 'behaviour' | 'trends';
 type Granularity = 'daily' | 'weekly' | 'monthly';
@@ -44,7 +46,7 @@ type DistributionView = 'spending' | 'savings';
 export default function InsightsScreen() {
   const p = usePalette();
   const onAccent = useAccentForeground();
-  const { ready, error, preferences, expenses, incomes, goals, goalTransactions } = useFinance();
+  const { ready, error, preferences, expenses, incomes, goals, goalTransactions, tutorialMode } = useFinance();
 
   const [activeTab, setActiveTab] = useState<InsightTab>('overview');
   const [range, setRange] = useState<RangeOption>('cycle');
@@ -58,7 +60,7 @@ export default function InsightsScreen() {
     const timeout = setTimeout(() => setNow(new Date()), nextDay.getTime() - Date.now() + 1);
     return () => clearTimeout(timeout);
   }, [now]);
-  const isNoCycleView = isNoCycleBudgetActive(preferences, now);
+  const isNoCycleView = getBudgetModeState(preferences, now).activeMode === 'no_cycle';
 
   const { from, to, label } = useMemo(() => {
     if (range === '7d') {
@@ -174,8 +176,9 @@ export default function InsightsScreen() {
 
   return (
     <AppScaffold showFloatingAdd={false}>
-      <Screen eyebrow="Patterns & Habits" title="Insights">
+      <Screen tutorialScrollRoute="/insights" eyebrow="Patterns & Habits" title="Insights">
         {/* Main Section Navigation: Overview | Behaviour | Trends */}
+        <SpotlightTarget targetId="insights-tabs">
         <View style={styles.topTabsContainer}>
           {(
             [
@@ -209,8 +212,10 @@ export default function InsightsScreen() {
             );
           })}
         </View>
+        </SpotlightTarget>
 
         {/* Date Range Selector */}
+        <SpotlightTarget targetId="insights-period">
         <View style={styles.rangeSelector}>
           {(
             [
@@ -223,7 +228,10 @@ export default function InsightsScreen() {
             return (
               <Pressable
                 key={opt.id}
-                onPress={() => setRange(opt.id)}
+                onPress={() => {
+                  setRange(opt.id);
+                  if (tutorialMode) markTutorialAction('use-insights-period');
+                }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
                 style={[
@@ -245,6 +253,7 @@ export default function InsightsScreen() {
             );
           })}
         </View>
+        </SpotlightTarget>
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' ? (

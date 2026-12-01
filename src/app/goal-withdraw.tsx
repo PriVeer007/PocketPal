@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useRef, useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { ActionButton, AppText, Screen, Surface, ui, usePalette } from '@/components/app-ui';
+import { ActionButton, AppText, Screen, SpotlightTarget, Surface, ui, usePalette } from '@/components/app-ui';
 import { formatMoney, reconcileGoalBalances, toMinorUnits } from '@/finance.mjs';
 import { useFinance } from '@/store';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 
 export default function WithdrawFromGoalScreen() {
   const p = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { preferences, goals, goalTransactions, withdrawFromGoal } = useFinance();
+  const { preferences, goals, goalTransactions, withdrawFromGoal, tutorialMode } = useFinance();
   const goal = goals.find((item) => item.id === Number(id));
   const goalBalances = reconcileGoalBalances(goals, goalTransactions);
   const [amount, setAmount] = useState('');
@@ -47,6 +48,7 @@ export default function WithdrawFromGoalScreen() {
     setSaving(true);
     try {
       await withdrawFromGoal(goal.id, minor);
+      if (tutorialMode) markTutorialAction('withdraw-demo-savings');
       router.back();
     } catch {
       setError('Your withdrawal could not be recorded. Please try again.');
@@ -58,6 +60,7 @@ export default function WithdrawFromGoalScreen() {
 
   return (
     <Screen
+      tutorialScrollRoute="/goal-withdraw"
       hasBottomNav={false}
       title="Withdraw From Goal"
       action={
@@ -83,38 +86,47 @@ export default function WithdrawFromGoalScreen() {
         </AppText>
       </View>
 
-      <Surface style={{ gap: 12 }}>
-        <AppText variant="captionMedium">Amount To Withdraw ({preferences.currency})</AppText>
-        <TextInput
-          value={amount}
-          onChangeText={(value) => {
-            setAmount(value.replace(/[^0-9.]/g, ''));
-            setError('');
-          }}
-          keyboardType="decimal-pad"
-          placeholder="0"
-          placeholderTextColor={p.textSecondary}
-          style={[styles.amountInput, { color: p.text, borderBottomColor: p.border }]}
-          accessibilityLabel="Goal Withdrawal Amount"
-        />
-        <AppText variant="caption" color={p.textSecondary} tabular>
-          Available To Withdraw: {formatMoney(savedMinor, preferences.currency)}
-        </AppText>
-      </Surface>
-
-      {error ? (
-        <AppText variant="body" color={p.warning}>
-          {error}
-        </AppText>
-      ) : null}
-
-      <ActionButton
-        label={saving ? 'Withdrawing…' : 'Record Withdrawal'}
-        onPress={() => {
-          void submit();
-        }}
-        disabled={saving}
-      />
+      <View style={{ gap: 16 }}>
+          <Surface style={{ gap: 12 }}>
+            <AppText variant="captionMedium">Amount To Withdraw ({preferences.currency})</AppText>
+            <SpotlightTarget targetId="goal-withdraw-amount">
+              <TextInput
+                value={amount}
+                onChangeText={(value) => {
+                  const nextAmount = value.replace(/[^0-9.]/g, '');
+                  setAmount(nextAmount);
+                  setError('');
+                  const parsedAmount = Number(nextAmount);
+                  if (tutorialMode && Number.isFinite(parsedAmount) && parsedAmount > 0) {
+                    markTutorialAction('enter-demo-goal-withdraw-amount');
+                  }
+                }}
+                keyboardType="decimal-pad"
+                placeholder="0"
+                placeholderTextColor={p.textSecondary}
+                style={[styles.amountInput, { color: p.text, borderBottomColor: p.border }]}
+                accessibilityLabel="Goal Withdrawal Amount"
+              />
+            </SpotlightTarget>
+            <AppText variant="caption" color={p.textSecondary} tabular>
+              Available To Withdraw: {formatMoney(savedMinor, preferences.currency)}
+            </AppText>
+          </Surface>
+          {error ? (
+            <AppText variant="body" color={p.warning}>
+              {error}
+            </AppText>
+          ) : null}
+          <SpotlightTarget targetId="goal-withdraw-submit">
+            <ActionButton
+              label={saving ? 'Withdrawing…' : 'Record Withdrawal'}
+              onPress={() => {
+                void submit();
+              }}
+              disabled={saving}
+            />
+          </SpotlightTarget>
+      </View>
     </Screen>
   );
 }

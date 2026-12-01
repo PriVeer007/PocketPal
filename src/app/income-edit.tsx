@@ -4,7 +4,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -12,14 +11,17 @@ import {
 import {
   ActionButton,
   AppText,
+  SpotlightTarget,
   Screen,
   Surface,
+  TutorialScrollView,
   ui,
   usePalette,
 } from '@/components/app-ui';
 import { currencyDigits, toMinorUnits } from '@/finance.mjs';
 import { Income, useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 
 const INCOME_SOURCES = ['Allowance', 'Scholarship', 'Part-time work', 'Freelance', 'Other'] as const;
 
@@ -80,7 +82,7 @@ export default function EditIncomeScreen() {
 
 function IncomeEditForm({ income }: { income: Income }) {
   const p = usePalette();
-  const { preferences, updateIncome } = useFinance();
+  const { preferences, updateIncome, tutorialMode } = useFinance();
   const submitLock = useRef(false);
   const digits = currencyDigits(preferences.currency);
   const [amount, setAmount] = useState((income.amountMinor / 10 ** digits).toFixed(digits));
@@ -124,6 +126,7 @@ function IncomeEditForm({ income }: { income: Income }) {
         occurredAt,
         note: note.trim().slice(0, 160) || null,
       });
+      if (tutorialMode) markTutorialAction('edit-demo-income');
       router.back();
     } catch {
       setError('Could not update this income. It may have already been removed.');
@@ -147,6 +150,7 @@ function IncomeEditForm({ income }: { income: Income }) {
     >
       <Screen
         scroll={false}
+        tutorialScrollRoute="/income-edit"
         hasBottomNav={false}
         title="Edit Income"
         action={
@@ -161,7 +165,9 @@ function IncomeEditForm({ income }: { income: Income }) {
           </Pressable>
         }
       >
-        <ScrollView
+        <TutorialScrollView
+          tutorialScrollRoute="/income-edit"
+          scrollEnabled={!tutorialMode}
           contentContainerStyle={{ paddingBottom: 32, gap: 16 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -172,18 +178,25 @@ function IncomeEditForm({ income }: { income: Income }) {
             </AppText>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.eight }}>
               <AppText variant="display" color={p.textSecondary} size={32}>{currencySymbol}</AppText>
-              <TextInput
-                value={amount}
-                onChangeText={(value) => {
-                  setAmount(value.replace(/[^0-9.]/g, ''));
-                  setError('');
-                }}
-                keyboardType="decimal-pad"
-                placeholder="0.00"
-                placeholderTextColor={p.textSecondary}
-                style={[styles.amountInput, { color: p.text }]}
-                accessibilityLabel="Income Amount"
-              />
+              <SpotlightTarget targetId="edit-income-amount">
+                <TextInput
+                  value={amount}
+                  onChangeText={(value) => {
+                    const nextAmount = value.replace(/[^0-9.]/g, '');
+                    setAmount(nextAmount);
+                    setError('');
+                    const parsedAmount = Number(nextAmount);
+                    if (tutorialMode && Number.isFinite(parsedAmount) && parsedAmount > 0) {
+                      markTutorialAction('change-demo-income');
+                    }
+                  }}
+                  keyboardType="decimal-pad"
+                  placeholder="0.00"
+                  placeholderTextColor={p.textSecondary}
+                  style={[styles.amountInput, { color: p.text }]}
+                  accessibilityLabel="Income Amount"
+                />
+              </SpotlightTarget>
             </View>
           </Surface>
 
@@ -277,12 +290,14 @@ function IncomeEditForm({ income }: { income: Income }) {
           </View>
 
           {error ? <AppText variant="body" color={p.warning}>{error}</AppText> : null}
-          <ActionButton
-            label={saving ? 'Saving Changes…' : 'Save Changes'}
-            onPress={() => void submit()}
-            disabled={saving}
-          />
-        </ScrollView>
+          <SpotlightTarget targetId="activity-income-edit-submit">
+            <ActionButton
+              label={saving ? 'Saving Changes…' : 'Save Changes'}
+              onPress={() => void submit()}
+              disabled={saving}
+            />
+          </SpotlightTarget>
+        </TutorialScrollView>
       </Screen>
     </KeyboardAvoidingView>
   );

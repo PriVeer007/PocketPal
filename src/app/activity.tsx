@@ -14,10 +14,12 @@ import {
   ui,
   useAccentForeground,
   usePalette,
+  SpotlightTarget,
 } from '@/components/app-ui';
 import { buildActivityRecords, formatMoney, localDateKey } from '@/finance.mjs';
 import type { ActivityRecord } from '@/finance.mjs';
 import { CATEGORIES, Category, Expense, useFinance } from '@/store';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { Spacing } from '@/constants/theme';
 
 function formatDayHeader(isoString: string) {
@@ -39,7 +41,7 @@ function formatDayHeader(isoString: string) {
 export default function ActivityScreen() {
   const p = usePalette();
   const onAccent = useAccentForeground();
-  const { preferences, expenses, incomes, goalRecords, goalTransactions, removeExpense, removeIncome } = useFinance();
+  const { preferences, expenses, incomes, goalRecords, goalTransactions, removeExpense, removeIncome, tutorialMode } = useFinance();
   const [filter, setFilter] = useState<Category | 'All'>('All');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'savings' | 'savingsAdditions' | 'savingsWithdrawals'>('all');
   const [query, setQuery] = useState('');
@@ -95,7 +97,11 @@ export default function ActivityScreen() {
           text: 'Remove',
           style: 'destructive',
           onPress: () => {
-            void removeExpense(item.id);
+            void removeExpense(item.id).then(() => {
+              if (tutorialMode) markTutorialAction('delete-demo-expense');
+            }).catch(() => {
+              Alert.alert('Could Not Remove Spend', 'Please try again.');
+            });
           },
         },
       ]
@@ -112,7 +118,9 @@ export default function ActivityScreen() {
           text: 'Delete Income',
           style: 'destructive',
           onPress: () => {
-            void removeIncome(income.id).catch(() => {
+            void removeIncome(income.id).then(() => {
+              if (tutorialMode) markTutorialAction('delete-demo-income');
+            }).catch(() => {
               Alert.alert('Could Not Delete Income', 'Please try again.');
             });
           },
@@ -123,8 +131,9 @@ export default function ActivityScreen() {
 
   return (
     <AppScaffold>
-      <Screen eyebrow="Your Records" title="Activity">
+      <Screen tutorialScrollRoute="/activity" eyebrow="Your Records" title="Activity">
         {/* Search Bar */}
+        <SpotlightTarget targetId="activity-list">
         <View style={[ui.row, { gap: Spacing.eight }]}>
           <View
             style={[
@@ -167,7 +176,9 @@ export default function ActivityScreen() {
             </Pressable>
           ) : null}
         </View>
+        </SpotlightTarget>
 
+        <SpotlightTarget targetId="activity-filter">
         <View style={ui.wrapRow}>
           {([
             { id: 'all' as const, label: 'All Activity' },
@@ -184,6 +195,7 @@ export default function ActivityScreen() {
                 onPress={() => {
                   setTypeFilter(option.id);
                   if (option.id === 'income' || option.id === 'savings') setFilter('All');
+                  if (tutorialMode && option.id === 'expense') markTutorialAction('use-activity-filter');
                 }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}
@@ -196,6 +208,7 @@ export default function ActivityScreen() {
             );
           })}
         </View>
+        </SpotlightTarget>
 
         {/* Expense category filters */}
         {typeFilter === 'all' || typeFilter === 'expense' ? (
@@ -305,35 +318,52 @@ export default function ActivityScreen() {
 
                       {expense ? (
                         <View style={[ui.row, { justifyContent: 'flex-end', gap: Spacing.twelve, paddingTop: 2 }]}>
+                          <SpotlightTarget targetId="activity-expense-edit">
                           <Pressable
-                            onPress={() => router.push({ pathname: '/edit', params: { id: expense.id.toString() } })}
+                            onPress={() => {
+                              if (tutorialMode) {
+                                setTypeFilter('all');
+                                markTutorialAction('open-demo-expense-edit');
+                              }
+                              router.push({ pathname: '/edit', params: { id: expense.id.toString() } });
+                            }}
                             accessibilityRole="button"
                             accessibilityLabel={`Edit ${item.title}`}
                             hitSlop={8}
                           >
                             <AppText variant="captionMedium" color={p.accent}>Edit</AppText>
                           </Pressable>
+                          </SpotlightTarget>
+                          <SpotlightTarget targetId="activity-expense-delete">
                           <Pressable
-                            onPress={() => confirmDelete(expense)}
+                            onPress={() => {
+                              confirmDelete(expense);
+                            }}
                             accessibilityRole="button"
                             accessibilityLabel={`Delete ${item.title}`}
                             hitSlop={8}
                           >
                             <AppText variant="caption" color={p.textSecondary}>Remove</AppText>
                           </Pressable>
+                          </SpotlightTarget>
                         </View>
                       ) : null}
 
                       {income ? (
                         <View style={[ui.row, { justifyContent: 'flex-end', gap: Spacing.twelve, paddingTop: 2 }]}>
+                          <SpotlightTarget targetId="activity-income-edit">
                           <Pressable
-                            onPress={() => router.push((`/income-edit?id=${income.id}`) as Href)}
+                            onPress={() => {
+                              if (tutorialMode) markTutorialAction('open-demo-income-edit');
+                              router.push((`/income-edit?id=${income.id}`) as Href);
+                            }}
                             accessibilityRole="button"
                             accessibilityLabel={`Edit Income ${income.title}`}
                             hitSlop={8}
                           >
                             <AppText variant="captionMedium" color={p.accent}>Edit Income</AppText>
                           </Pressable>
+                          </SpotlightTarget>
                           <Pressable
                             onPress={() => confirmIncomeDelete(income)}
                             accessibilityRole="button"

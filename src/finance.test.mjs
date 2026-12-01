@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allowanceProgress,
+  calculateDailyAverageMinor,
+  elapsedCycleDays,
   budgetAlertSeverity,
   budgetThresholdCrossing,
   applyGoalBalanceChange,
@@ -20,6 +22,7 @@ import {
   formatMoney,
   generateBackupJSON,
   generateExpensesCSV,
+  getBudgetModeState,
   isNoCycleBudgetActive,
   goalLedgerSummary,
   goalLedgerSummaryForPeriod,
@@ -30,6 +33,7 @@ import {
   reconcileGoalBalances,
   remainingAllowance,
   sumExpenses,
+  sumReservedSavingsMinor,
   sumIncome,
   normalizeTransactionDescription,
   toMinorUnits,
@@ -232,14 +236,280 @@ test('normalizes missing descriptions with transaction-specific defaults', () =>
 });
 
 test('scheduled Monthly Cycle stays in No Fixed Cycle until its effective instant', () => {
-  const effectiveAt = new Date(2026, 11, 1).toISOString();
+  const effectiveAt = '2027-01-01T00:00:00.000Z';
   const preferences = { budgetingMode: 'monthly_cycle', monthlyEffectiveAt: effectiveAt };
-  assert.equal(isNoCycleBudgetActive(preferences, new Date(2026, 10, 30, 23, 59, 59)), true);
-  assert.equal(isNoCycleBudgetActive(preferences, new Date(2026, 11, 1)), false);
+  const beforeActivation = getBudgetModeState(preferences, new Date('2026-12-31T23:59:59.999Z'));
+  assert.deepEqual(beforeActivation, {
+    activeMode: 'no_cycle',
+    scheduledMode: 'monthly_cycle',
+    effectiveAt: new Date(effectiveAt),
+  });
+  assert.equal(isNoCycleBudgetActive(preferences, new Date('2026-12-31T23:59:59.999Z')), true);
+  assert.deepEqual(getBudgetModeState(preferences, new Date(effectiveAt)), {
+    activeMode: 'monthly_cycle',
+    scheduledMode: null,
+    effectiveAt: null,
+  });
+  assert.equal(isNoCycleBudgetActive(preferences, new Date(effectiveAt)), false);
+  assert.deepEqual(
+    getBudgetModeState(preferences, new Date('2027-01-02T00:00:00.000Z')),
+    getBudgetModeState(preferences, new Date('2027-01-02T00:00:00.000Z')),
+    'resolving the same persisted state after a restart is idempotent'
+  );
+  assert.deepEqual(
+    getBudgetModeState(
+      { budgetingMode: 'monthly_cycle', monthlyEffectiveAt: '2027-02-01T00:00:00.000Z' },
+      new Date('2027-01-15T00:00:00.000Z')
+    ).effectiveAt,
+    new Date('2027-02-01T00:00:00.000Z'),
+    'changing the scheduled date takes effect without changing the active mode'
+  );
+  assert.deepEqual(
+    getBudgetModeState({ budgetingMode: 'no_cycle', monthlyEffectiveAt: null }, new Date(effectiveAt)),
+    { activeMode: 'no_cycle', scheduledMode: null, effectiveAt: null },
+    'cancelling the scheduled mode keeps No Fixed Cycle active'
+  );
   assert.equal(
     isNoCycleBudgetActive({ budgetingMode: 'no_cycle', monthlyEffectiveAt: null }, new Date(2026, 11, 1)),
     true
   );
+});
+
+test('switching back immediately restores the existing cycle, reports, and ledger balance', () => {
+  const now = new Date(2026, 10, 20, 12);
+  const cycleStartDay = 5;
+  const cycleStartDate = cycleStart(now, cycleStartDay);
+  const nextResetDate = nextCycleStart(now, cycleStartDay);
+  const at = (year, month, day) => new Date(year, month, day, 12).toISOString();
+  const expenses = [
+    { id: 1, title: 'Groceries', category: 'Food', amountMinor: 30_000, occurredAt: at(2026, 10, 8) },
+    { id: 2, title: 'Bus pass', category: 'Transport', amountMinor: 20_000, occurredAt: at(2026, 10, 15) },
+    { id: 3, title: 'Previous cycle meal', category: 'Food', amountMinor: 10_000, occurredAt: at(2026, 9, 30) },
+  ];
+  const incomes = [
+    { id: 1, title: 'Allowance', source: 'Allowance', amountMinor: 80_000, occurredAt: at(2026, 10, 5) },
+    { id: 2, title: 'Scholarship', source: 'Scholarship', amountMinor: 15_000, occurredAt: at(2026, 10, 10) },
+    { id: 3, title: 'Previous cycle income', source: 'Part-time work', amountMinor: 50_000, occurredAt: at(2026, 9, 30) },
+  ];
+  const goals = [{
+    id: 7,
+    name: 'Books',
+    targetMinor: 50_000,
+    savedMinor: 15_000,
+    createdAt: at(2026, 10, 5),
+    deletedAt: null,
+  }];
+  const goalTransactions = [
+    { id: 1, goalId: 7, kind: 'deposit', amountMinor: 20_000, occurredAt: at(2026, 10, 8) },
+    { id: 2, goalId: 7, kind: 'withdrawal', amountMinor: 5_000, occurredAt: at(2026, 10, 14) },
+  ];
+  const originalHistory = JSON.stringify({ expenses, incomes, goals, goalTransactions });
+  const summarizeMonthlyCycle = () => {
+    const cycleSpent = sumExpenses(expenses, cycleStartDate, now);
+    const daysLeft = Math.ceil((nextResetDate.getTime() - now.getTime()) / 86400000);
+    const totalCycleDays = Math.round((nextResetDate.getTime() - cycleStartDate.getTime()) / 86400000);
+    return calculateBudgetSummary({
+      allowanceMinor: 200_000,
+      incomes,
+      cycleStartDate,
+      cycleThroughDate: now,
+      expenseMinor: cycleSpent,
+      savingsReservedMinor: sumReservedSavingsMinor(reconcileGoalBalances(goals, goalTransactions)),
+      totalCycleDays,
+      daysLeft,
+      pacingMode: 'adaptive',
+    });
+  };
+
+  const firstMonthlySummary = summarizeMonthlyCycle();
+  assert.equal(firstMonthlySummary.adjustedCycleBudgetMinor, 295_000);
+  assert.equal(firstMonthlySummary.expenseMinor, 50_000);
+  assert.equal(firstMonthlySummary.savingsReservedMinor, 15_000);
+  assert.equal(firstMonthlySummary.availableMinor, 230_000);
+
+  const noCyclePreferences = {
+    budgetingMode: 'no_cycle',
+    cycleStartDay,
+    allowanceMinor: 200_000,
+    monthlyEffectiveAt: null,
+  };
+  const whileNoCycle = calculateNoCycleSummary({
+    openingBalanceMinor: firstMonthlySummary.availableMinor,
+    expensesThroughId: 3,
+    incomesThroughId: 3,
+    goalTransactionsThroughId: 2,
+    expenses,
+    incomes,
+    goalTransactions,
+  });
+  assert.equal(whileNoCycle.availableMinor, firstMonthlySummary.availableMinor);
+  assert.equal(
+    getBudgetModeState(noCyclePreferences, now).activeMode,
+    'no_cycle',
+    'Monthly-to-No Fixed Cycle switches the active dashboard immediately'
+  );
+
+  expenses.push({
+    id: 4,
+    title: 'Lunch',
+    category: 'Food',
+    amountMinor: 7_000,
+    occurredAt: at(2026, 10, 20),
+  });
+  incomes.push({
+    id: 4,
+    title: 'Tutoring',
+    source: 'Part-time work',
+    amountMinor: 12_000,
+    occurredAt: at(2026, 10, 20),
+  });
+  goalTransactions.push(
+    { id: 3, goalId: 7, kind: 'deposit', amountMinor: 5_000, occurredAt: at(2026, 10, 20) },
+    { id: 4, goalId: 7, kind: 'withdrawal', amountMinor: 2_000, occurredAt: at(2026, 10, 20) }
+  );
+  goals[0].savedMinor = 18_000;
+  const updatedNoCycle = calculateNoCycleSummary({
+    openingBalanceMinor: whileNoCycle.openingBalanceMinor,
+    expensesThroughId: 3,
+    incomesThroughId: 3,
+    goalTransactionsThroughId: 2,
+    expenses,
+    incomes,
+    goalTransactions,
+  });
+  assert.equal(updatedNoCycle.availableMinor, 232_000);
+
+  const persistedMonthlyPreferences = JSON.parse(JSON.stringify({
+    ...noCyclePreferences,
+    budgetingMode: 'monthly_cycle',
+    monthlyEffectiveAt: null,
+  }));
+  const afterRestart = getBudgetModeState(persistedMonthlyPreferences, now);
+  assert.deepEqual(afterRestart, {
+    activeMode: 'monthly_cycle',
+    scheduledMode: null,
+    effectiveAt: null,
+  });
+
+  const restoredMonthlySummary = summarizeMonthlyCycle();
+  assert.equal(restoredMonthlySummary.allowanceMinor, 200_000);
+  assert.equal(restoredMonthlySummary.incomeTopUpMinor, 107_000);
+  assert.equal(restoredMonthlySummary.adjustedCycleBudgetMinor, 307_000);
+  assert.equal(restoredMonthlySummary.expenseMinor, 57_000);
+  assert.equal(restoredMonthlySummary.savingsReservedMinor, 18_000);
+  assert.equal(restoredMonthlySummary.availableMinor, updatedNoCycle.availableMinor);
+  assert.ok(allowanceProgress(restoredMonthlySummary.expenseMinor, restoredMonthlySummary.adjustedCycleBudgetMinor) > 0);
+  assert.equal(
+    allowanceProgress(restoredMonthlySummary.expenseMinor, restoredMonthlySummary.adjustedCycleBudgetMinor),
+    57_000 / 307_000
+  );
+  assert.equal(nextCycleStart(now, persistedMonthlyPreferences.cycleStartDay).getTime(), nextResetDate.getTime());
+  assert.equal(restoredMonthlySummary.dailyRoomMinor, Math.round(232_000 / 15));
+  assert.equal(
+    calculateDailyAverageMinor(57_000, elapsedCycleDays(cycleStartDate, now)),
+    Math.round(57_000 / 16)
+  );
+  assert.equal(sumExpenses(expenses.filter((expense) => expense.category === 'Food'), cycleStartDate, now), 37_000);
+  assert.equal(monthlySpendTrend(expenses, cycleStartDate, now).reduce((total, point) => total + point.amountMinor, 0), 57_000);
+  assert.equal(
+    buildActivityRecords({ expenses, incomes, goals, goalTransactions }).length,
+    expenses.length + incomes.length + goalTransactions.length
+  );
+
+  const noCycleAgain = calculateNoCycleSummary({
+    openingBalanceMinor: restoredMonthlySummary.availableMinor,
+    expensesThroughId: 4,
+    incomesThroughId: 4,
+    goalTransactionsThroughId: 4,
+    expenses,
+    incomes,
+    goalTransactions,
+  });
+  assert.equal(noCycleAgain.availableMinor, restoredMonthlySummary.availableMinor);
+  const restoredAgain = summarizeMonthlyCycle();
+  assert.equal(restoredAgain.availableMinor, restoredMonthlySummary.availableMinor);
+  const originalRecords = JSON.parse(originalHistory);
+  assert.deepEqual(expenses.slice(0, originalRecords.expenses.length), originalRecords.expenses);
+  assert.deepEqual(incomes.slice(0, originalRecords.incomes.length), originalRecords.incomes);
+  assert.equal(goals[0].id, originalRecords.goals[0].id);
+  assert.equal(goals[0].name, originalRecords.goals[0].name);
+  assert.equal(goals[0].targetMinor, originalRecords.goals[0].targetMinor);
+  assert.equal(goals[0].createdAt, originalRecords.goals[0].createdAt);
+  assert.equal(goals[0].deletedAt, originalRecords.goals[0].deletedAt);
+  assert.deepEqual(goalTransactions.slice(0, originalRecords.goalTransactions.length), originalRecords.goalTransactions);
+  for (const records of [expenses, incomes, goalTransactions]) {
+    assert.equal(new Set(records.map((record) => record.id)).size, records.length);
+  }
+
+  const backup = JSON.parse(generateBackupJSON({
+    name: 'Student',
+    currency: 'INR',
+    allowanceMinor: 200_000,
+    cycleStartDay,
+    budgetingMode: 'monthly_cycle',
+    monthlyEffectiveAt: null,
+    noCycleOpeningBalanceMinor: noCycleAgain.openingBalanceMinor,
+    noCycleExpensesThroughId: 4,
+    noCycleIncomesThroughId: 4,
+    noCycleGoalTransactionsThroughId: 4,
+  }, expenses, goals, {}, [], incomes, goalTransactions));
+  assert.doesNotThrow(() => validateBackupPayload(backup));
+  assert.deepEqual(backup.expenses.map(({ id, occurredAt, category }) => ({ id, occurredAt, category })), expenses.map(({ id, occurredAt, category }) => ({ id, occurredAt, category })));
+  assert.deepEqual(backup.incomes.map(({ id, occurredAt, source }) => ({ id, occurredAt, source })), incomes.map(({ id, occurredAt, source }) => ({ id, occurredAt, source })));
+  assert.deepEqual(backup.goalTransactions.map(({ id, kind, amountMinor }) => ({ id, kind, amountMinor })), goalTransactions.map(({ id, kind, amountMinor }) => ({ id, kind, amountMinor })));
+});
+
+test('budget-mode transitions preserve ledger balances and include all income and savings activity', () => {
+  const expenses = [{ id: 1, amountMinor: 3_000, occurredAt: '2026-12-10T12:00:00.000Z' }];
+  const incomes = [
+    { id: 1, amountMinor: 2_000, source: 'Part-time work', occurredAt: '2026-12-08T12:00:00.000Z' },
+    { id: 2, amountMinor: 1_000, source: 'Scholarship', occurredAt: '2026-12-09T12:00:00.000Z' },
+  ];
+  const goalTransactions = [
+    { id: 1, goalId: 7, kind: 'deposit', amountMinor: 5_000, occurredAt: '2026-12-11T12:00:00.000Z' },
+    { id: 2, goalId: 7, kind: 'withdrawal', amountMinor: 2_000, occurredAt: '2026-12-12T12:00:00.000Z' },
+  ];
+  const calculateNoCycleBalance = (openingBalanceMinor, cutoffs = {}) =>
+    calculateNoCycleSummary({
+      openingBalanceMinor,
+      expensesThroughId: cutoffs.expensesThroughId ?? 0,
+      incomesThroughId: cutoffs.incomesThroughId ?? 0,
+      goalTransactionsThroughId: cutoffs.goalTransactionsThroughId ?? 0,
+      expenses,
+      incomes,
+      goalTransactions,
+    });
+
+  const beforeSchedule = calculateNoCycleBalance(50_000);
+  const whileScheduled = calculateNoCycleBalance(50_000);
+  assert.equal(beforeSchedule.availableMinor, 47_000);
+  assert.equal(whileScheduled.availableMinor, beforeSchedule.availableMinor);
+  assert.equal(whileScheduled.incomeMinor, 3_000);
+  assert.equal(whileScheduled.savingsAllocatedMinor, 5_000);
+  assert.equal(whileScheduled.savingsWithdrawnMinor, 2_000);
+
+  const monthlyAtActivation = calculateBudgetSummary({
+    allowanceMinor: 20_000,
+    incomes,
+    cycleStartDate: new Date('2026-12-01T00:00:00.000Z'),
+    cycleThroughDate: new Date('2026-12-31T23:59:59.999Z'),
+    expenseMinor: 3_000,
+    savingsReservedMinor: 3_000,
+  });
+  assert.equal(monthlyAtActivation.incomeTopUpMinor, 3_000);
+  assert.equal(monthlyAtActivation.availableMinor, 17_000);
+
+  const monthlyBalanceBeforeReverse = monthlyAtActivation.availableMinor;
+  const afterReverse = calculateNoCycleBalance(monthlyBalanceBeforeReverse, {
+    expensesThroughId: 1,
+    incomesThroughId: 2,
+    goalTransactionsThroughId: 2,
+  });
+  assert.equal(afterReverse.availableMinor, monthlyBalanceBeforeReverse);
+  assert.equal(afterReverse.incomeMinor, 0);
+  assert.equal(afterReverse.expenseMinor, 0);
+  assert.equal(afterReverse.savingsAllocatedMinor, 0);
+  assert.equal(afterReverse.savingsWithdrawnMinor, 0);
 });
 
 test('calculates allowance progress and remaining without exceeding bounds', () => {
@@ -471,6 +741,117 @@ test('deducts expenses and net savings once from the adjusted budget', () => {
   assert.equal(afterWithdrawal.availableMinor, 9000);
   assert.equal(afterWithdrawal.savingsReservedMinor, 0);
   assert.equal(afterWithdrawal.incomeTopUpMinor, 2000);
+});
+
+test('reconciles expenses, active savings reservations, withdrawals, and available Monthly Cycle balance', () => {
+  const cycleStartDate = new Date(2026, 10, 1);
+  const cycleThroughDate = new Date(2026, 10, 29, 12, 45);
+  const allowanceMinor = 1_000_000;
+  const incomes = [{
+    id: 1,
+    amountMinor: 1_400_000,
+    source: 'Scholarship',
+    occurredAt: '2026-11-10T12:00:00.000Z',
+  }];
+  const expenses = [{ id: 1, amountMinor: 2_120_000, occurredAt: '2026-11-28T12:00:00.000Z' }];
+  const goals = [{ id: 1, deletedAt: null }];
+  const goalTransactions = [
+    { id: 1, goalId: 1, kind: 'deposit', amountMinor: 300_000 },
+    { id: 2, goalId: 1, kind: 'withdrawal', amountMinor: 20_000 },
+  ];
+  const goalBalances = reconcileGoalBalances(goals, goalTransactions);
+  const savingsReservedMinor = sumReservedSavingsMinor(goalBalances);
+  const expenseMinor = sumExpenses(expenses, cycleStartDate, cycleThroughDate);
+  const withoutReservation = calculateBudgetSummary({
+    allowanceMinor,
+    incomes,
+    cycleStartDate,
+    cycleThroughDate,
+    expenseMinor,
+  });
+  const withReservation = calculateBudgetSummary({
+    allowanceMinor,
+    incomes,
+    cycleStartDate,
+    cycleThroughDate,
+    expenseMinor,
+    savingsReservedMinor,
+  });
+
+  assert.equal(withoutReservation.adjustedCycleBudgetMinor, 2_400_000);
+  assert.equal(withoutReservation.expenseMinor, 2_120_000);
+  assert.equal(withoutReservation.availableMinor, 280_000);
+  assert.equal(withReservation.savingsReservedMinor, 280_000);
+  assert.equal(withReservation.availableMinor, 0);
+  assert.equal(
+    withReservation.expenseMinor + withReservation.savingsReservedMinor + withReservation.availableMinor,
+    withReservation.adjustedCycleBudgetMinor
+  );
+  assert.equal(allowanceProgress(withReservation.expenseMinor, withReservation.adjustedCycleBudgetMinor), 2_120_000 / 2_400_000);
+
+  const afterWithdrawal = reconcileGoalBalances(goals, [
+    ...goalTransactions,
+    { id: 3, goalId: 1, kind: 'withdrawal', amountMinor: 280_000 },
+  ]);
+  const restoredBalance = calculateBudgetSummary({
+    allowanceMinor,
+    incomes,
+    cycleStartDate,
+    cycleThroughDate,
+    expenseMinor,
+    savingsReservedMinor: sumReservedSavingsMinor(afterWithdrawal),
+  });
+  assert.equal(sumReservedSavingsMinor(afterWithdrawal), 0);
+  assert.equal(restoredBalance.availableMinor, 280_000);
+
+  const noCycleSummary = calculateNoCycleSummary({
+    openingBalanceMinor: allowanceMinor,
+    incomes,
+    expenses,
+    goalTransactions,
+  });
+  assert.equal(noCycleSummary.availableMinor, 0);
+  const noCycleAfterWithdrawal = calculateNoCycleSummary({
+    openingBalanceMinor: allowanceMinor,
+    incomes,
+    expenses,
+    goalTransactions: [
+      ...goalTransactions,
+      { id: 3, goalId: 1, kind: 'withdrawal', amountMinor: 280_000 },
+    ],
+  });
+  assert.equal(noCycleAfterWithdrawal.availableMinor, 280_000);
+});
+
+test('cycle elapsed days and daily average match 29 local elapsed days safely', () => {
+  const cycleStartDate = new Date(2026, 10, 1);
+  const now = new Date(2026, 10, 29, 12, 45);
+  const elapsedDays = elapsedCycleDays(cycleStartDate, now);
+  assert.equal(elapsedDays, 29);
+  assert.equal(calculateDailyAverageMinor(2_120_000, elapsedDays), 73_103);
+  assert.equal(formatMoney(calculateDailyAverageMinor(2_120_000, elapsedDays), 'INR'), '₹731.03');
+  assert.equal(elapsedCycleDays(now, now), 1);
+  assert.equal(calculateDailyAverageMinor(0, 0), 0);
+});
+
+test('adaptive room rolls unspent balance across remaining days without adding zero-spend funds', () => {
+  const params = {
+    allowanceMinor: 2_400_000,
+    cycleStartDate: new Date(2026, 10, 1),
+    cycleThroughDate: new Date(2026, 10, 20),
+    expenseMinor: 0,
+    pacingMode: 'adaptive',
+  };
+  const thirtyDays = calculateBudgetSummary({ ...params, daysLeft: 30 });
+  const twentyNineDays = calculateBudgetSummary({
+    ...params,
+    daysLeft: 29,
+    zeroSpendDays: ['2026-11-19'],
+  });
+  assert.equal(thirtyDays.dailyRoomMinor, 80_000);
+  assert.equal(twentyNineDays.dailyRoomMinor, 82_759);
+  assert.equal(twentyNineDays.availableMinor, thirtyDays.availableMinor);
+  assert.equal(twentyNineDays.zeroSpendDays, 1);
 });
 
 test('calculates no-cycle balance from opening funds, all income, expenses, and savings ledger activity', () => {
@@ -718,7 +1099,19 @@ test('summarizes savings ledger activity and includes it in backups', () => {
   ];
   const goalTransactions = [{ id: 1, goalId: 42, kind: 'deposit', amountMinor: 25000, occurredAt: '2026-11-08T10:00:00.000Z', note: null }];
   const goals = [{ id: 42, name: 'Books', targetMinor: 50000, savedMinor: 25000, createdAt: '2026-11-01T10:00:00.000Z', deletedAt: null }];
-  const json = generateBackupJSON({ name: 'Alex' }, backupExpenses, goals, {}, zeroSpendDays, incomes, goalTransactions);
+  const json = generateBackupJSON(
+    {
+      name: 'Alex',
+      budgetingMode: 'monthly_cycle',
+      monthlyEffectiveAt: '2027-01-01T00:00:00.000Z',
+    },
+    backupExpenses,
+    goals,
+    {},
+    zeroSpendDays,
+    incomes,
+    goalTransactions
+  );
   assert.match(json, /PocketPal/);
   assert.match(json, /"name": "Alex"/);
   assert.match(json, /"zeroSpendDays": \[\s*"2026-11-09"/s);
@@ -726,6 +1119,13 @@ test('summarizes savings ledger activity and includes it in backups', () => {
   assert.match(json, /"goalTransactions": \[/);
 
   const parsed = JSON.parse(json);
+  assert.equal(parsed.preferences.budgetingMode, 'monthly_cycle');
+  assert.equal(parsed.preferences.monthlyEffectiveAt, '2027-01-01T00:00:00.000Z');
+  assert.equal(
+    getBudgetModeState(parsed.preferences, new Date('2026-12-31T23:59:59.999Z')).activeMode,
+    'no_cycle',
+    'restoring the backup preserves the scheduled mode without activating it early'
+  );
   assert.equal(parsed.expenses[0].title, 'Lunch "Special"');
   assert.equal(parsed.expenses[1].title, 'Unspecified Expense');
   assert.equal(parsed.incomes[0].title, 'Freelance');
@@ -734,6 +1134,47 @@ test('summarizes savings ledger activity and includes it in backups', () => {
   assert.equal(validated.goalTransactionCount, 1);
   assert.doesNotThrow(() => validateBackupPayload(parsed));
   assert.throws(() => validateBackupPayload({ app: 'Wrong' }), /Invalid PocketPal backup file/);
+});
+
+test('backup restoration preserves income, expenses, and net savings reservation in Monthly Cycle totals', () => {
+  const preferences = {
+    name: 'Student',
+    currency: 'INR',
+    allowanceMinor: 1_000_000,
+    cycleStartDay: 1,
+  };
+  const expenses = [{ id: 1, amountMinor: 2_120_000, title: 'Expenses', category: 'Other', occurredAt: '2026-11-28T12:00:00.000Z' }];
+  const incomes = [{ id: 1, amountMinor: 1_400_000, title: 'Income', source: 'Scholarship', occurredAt: '2026-11-10T12:00:00.000Z' }];
+  const goals = [{ id: 1, name: 'Savings', targetMinor: 500_000, savedMinor: 280_000, createdAt: '2026-11-01T12:00:00.000Z', deletedAt: null }];
+  const goalTransactions = [
+    { id: 1, goalId: 1, kind: 'deposit', amountMinor: 300_000, occurredAt: '2026-11-10T12:00:00.000Z' },
+    { id: 2, goalId: 1, kind: 'withdrawal', amountMinor: 20_000, occurredAt: '2026-11-12T12:00:00.000Z' },
+  ];
+  const backup = JSON.parse(generateBackupJSON(preferences, expenses, goals, {}, [], incomes, goalTransactions));
+  const restoredGoals = reconcileGoalBalances(backup.goals, backup.goalTransactions);
+  const restoredSummary = calculateBudgetSummary({
+    allowanceMinor: backup.preferences.allowanceMinor,
+    incomes: backup.incomes,
+    cycleStartDate: new Date(2026, 10, 1),
+    cycleThroughDate: new Date(2026, 10, 29, 12, 45),
+    expenseMinor: sumExpenses(backup.expenses, new Date(2026, 10, 1), new Date(2026, 10, 29, 12, 45)),
+    savingsReservedMinor: sumReservedSavingsMinor(restoredGoals),
+  });
+  assert.equal(restoredSummary.adjustedCycleBudgetMinor, 2_400_000);
+  assert.equal(restoredSummary.expenseMinor, 2_120_000);
+  assert.equal(restoredSummary.savingsReservedMinor, 280_000);
+  assert.equal(restoredSummary.availableMinor, 0);
+});
+
+test('tutorial state is kept device-local and is not included in financial backups', () => {
+  const backup = JSON.parse(generateBackupJSON({
+    name: 'Student',
+    currency: 'INR',
+    tutorialStatus: 'completed',
+    tutorialStep: 7,
+  }, [], [], {}));
+  assert.equal(Object.hasOwn(backup.preferences, 'tutorialStatus'), false);
+  assert.equal(Object.hasOwn(backup.preferences, 'tutorialStep'), false);
 });
 
 test('reconciles goal balances from ledger entries instead of cached balances', () => {

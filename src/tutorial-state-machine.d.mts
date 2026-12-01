@@ -1,0 +1,23 @@
+export type TutorialStep = {
+  id: string;
+  route: string;
+  target: string | null;
+  targetRoutes?: { route: string; target: string }[];
+  type: 'interactive' | 'informational';
+  action?: string;
+  expectedRoute?: string;
+  title: string;
+  instruction: string;
+};
+export const TUTORIAL_STEPS: TutorialStep[];
+export function clampStepIndex(index: number): number;
+export function getTutorialStep(index: number): TutorialStep;
+export function setActiveTutorialStep(index: number): void;
+export function getActiveTutorialStepIndex(): number;
+export function subscribeActiveTutorialStep(listener: (index: number) => void): () => void;
+export function markTutorialAction(action: string): void;
+export function isTutorialActionCompleted(action: string): boolean;
+export function clearTutorialActions(): void;
+export function subscribeTutorialActions(listener: (action: string | null) => void): () => void;
+export function getTutorialTargetForRoute(step: TutorialStep, route: string): string | null;
+export function isTutorialStepReady(step: TutorialStep, actionCompleted: boolean, route: string): boolean;
