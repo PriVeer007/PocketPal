@@ -1,276 +1,278 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import * as THREE from 'three';
+import { Volume2, VolumeX } from 'lucide-react';
 import { LINKS } from '../data/content';
 
-const STREAK_COUNT = 400;
-const TILE_COUNT = 40;
-const WRAP_Z = 200;
-const RESET_Z_MIN = -320;
-const RESET_Z_MAX = -220;
+const INTRO_STORAGE_KEY = 'pocketpal_intro_seen';
 
-const PALETTE = [
-  new THREE.Color('#52b792'), // PocketPal mint
-  new THREE.Color('#1b4d41'), // Forest green
-  new THREE.Color('#86efac'), // Luminous emerald
-  new THREE.Color('#c9975b'), // PocketPal ochre coin
-];
+interface IntroLoaderProps {
+  forceReplay?: boolean;
+  onComplete?: () => void;
+}
 
-export function IntroLoader({ onComplete }: { onComplete?: () => void }) {
+export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProps) {
   const prefersReduced = useReducedMotion() ?? false;
-  const hostRef = useRef<HTMLDivElement>(null);
-  const [percent, setPercent] = useState(prefersReduced ? 100 : 0);
-  const [done, setDone] = useState(Boolean(prefersReduced));
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const hasFinishedRef = useRef(false);
 
+  const [visible, setVisible] = useState<boolean>(() => {
+    if (prefersReduced) return false;
+    if (forceReplay) return true;
+    try {
+      return window.sessionStorage.getItem(INTRO_STORAGE_KEY) !== '1';
+    } catch {
+      return true;
+    }
+  });
+  const [progress, setProgress] = useState(0);
+  const [videoReady, setVideoReady] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+
+  const finishIntro = useCallback(() => {
+    if (hasFinishedRef.current) return;
+    hasFinishedRef.current = true;
+
+    const vid = videoRef.current;
+    if (vid) {
+      try {
+        vid.pause();
+      } catch {
+        // Ignore pause errors on unmounted media
+      }
+    }
+
+    try {
+      window.sessionStorage.setItem(INTRO_STORAGE_KEY, '1');
+    } catch {
+      // Ignore storage errors in restricted contexts
+    }
+
+    setProgress(100);
+    setVisible(false);
+    onComplete?.();
+  }, [onComplete]);
+
+  // Immediately skip if reduced motion is enabled
   useEffect(() => {
-    if (prefersReduced) {
-      onComplete?.();
+    if (prefersReduced && !hasFinishedRef.current) {
+      finishIntro();
+    }
+  }, [prefersReduced, finishIntro]);
+
+  // Keyboard accessibility: Escape skips intro immediately
+  useEffect(() => {
+    if (!visible) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finishIntro();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [visible, finishIntro]);
+
+  // Smooth progress tracking + autoplay safety fallback (never trap visitor)
+  useEffect(() => {
+    if (!visible) return;
+
+    const vid = videoRef.current;
+    if (!vid) {
+      finishIntro();
       return;
     }
 
-    const container = hostRef.current;
-    if (!container) return;
+    // Attempt unmuted playback first; if browser autoplay policy blocks sound,
+    // fall back to muted inline playback and unmute on first user gesture.
+    let unlockCleanup: (() => void) | undefined;
 
-    const scene = new THREE.Scene();
-    scene.fog = new THREE.FogExp2(0x111613, 0.0085);
+    const startPlayback = async () => {
+      try {
+        vid.volume = 1;
+        vid.muted = false;
+        setIsMuted(false);
+        await vid.play();
+      } catch {
+        try {
+          vid.muted = true;
+          setIsMuted(true);
+          await vid.play();
 
-    const camera = new THREE.PerspectiveCamera(
-      72,
-      container.clientWidth / Math.max(container.clientHeight, 1),
-      0.1,
-      450
-    );
-    camera.position.z = 10;
-
-    let renderer: THREE.WebGLRenderer | null = null;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.setSize(container.clientWidth, container.clientHeight);
-      renderer.domElement.style.width = '100%';
-      renderer.domElement.style.height = '100%';
-      renderer.domElement.style.display = 'block';
-      container.appendChild(renderer.domElement);
-    } catch {
-      renderer = null;
-    }
-
-    // 400 colored additive line segments
-    const positions = new Float32Array(STREAK_COUNT * 6);
-    const colors = new Float32Array(STREAK_COUNT * 6);
-    const streakLengths = new Float32Array(STREAK_COUNT);
-
-    const resetStreak = (i: number, initial: boolean) => {
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 6 + Math.random() * 68;
-      const x = Math.cos(angle) * radius;
-      const y = Math.sin(angle) * radius;
-      const z = initial
-        ? RESET_Z_MIN + Math.random() * (WRAP_Z - RESET_Z_MIN)
-        : RESET_Z_MIN + Math.random() * (RESET_Z_MAX - RESET_Z_MIN);
-      const len = 8 + Math.random() * 22;
-      streakLengths[i] = len;
-
-      positions[i * 6 + 0] = x;
-      positions[i * 6 + 1] = y;
-      positions[i * 6 + 2] = z;
-      positions[i * 6 + 3] = x;
-      positions[i * 6 + 4] = y;
-      positions[i * 6 + 5] = z - len;
-
-      const c = PALETTE[i % PALETTE.length];
-      colors[i * 6 + 0] = c.r;
-      colors[i * 6 + 1] = c.g;
-      colors[i * 6 + 2] = c.b;
-      colors[i * 6 + 3] = c.r * 0.25;
-      colors[i * 6 + 4] = c.g * 0.25;
-      colors[i * 6 + 5] = c.b * 0.25;
+          const unlockAudio = () => {
+            if (hasFinishedRef.current) return;
+            vid.muted = false;
+            vid.volume = 1;
+            setIsMuted(false);
+            if (vid.paused) {
+              void vid.play().catch(() => {});
+            }
+            cleanupUnlock();
+          };
+          const cleanupUnlock = () => {
+            window.removeEventListener('pointerdown', unlockAudio);
+            window.removeEventListener('keydown', unlockAudio);
+          };
+          window.addEventListener('pointerdown', unlockAudio, { once: true });
+          window.addEventListener('keydown', unlockAudio, { once: true });
+          unlockCleanup = cleanupUnlock;
+        } catch {
+          finishIntro();
+        }
+      }
     };
+    void startPlayback();
 
-    for (let i = 0; i < STREAK_COUNT; i++) {
-      resetStreak(i, true);
-    }
+    // Safety timeout: if video hasn't started playing within 6s, reveal site
+    const stallTimer = window.setTimeout(() => {
+      if (!hasFinishedRef.current && vid.readyState < 2 && vid.currentTime === 0) {
+        finishIntro();
+      }
+    }, 6000);
 
-    const streakGeo = new THREE.BufferGeometry();
-    streakGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    streakGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-
-    const streakMat = new THREE.LineBasicMaterial({
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-    });
-
-    const streaks = new THREE.LineSegments(streakGeo, streakMat);
-    scene.add(streaks);
-
-    // 40 luminous plane tiles
-    const tileGeo = new THREE.PlaneGeometry(2.6, 3.6);
-    const tileMaterials: THREE.MeshBasicMaterial[] = [];
-    const tiles: THREE.Mesh[] = [];
-
-    for (let i = 0; i < TILE_COUNT; i++) {
-      const c = PALETTE[i % PALETTE.length];
-      const mat = new THREE.MeshBasicMaterial({
-        color: c,
-        transparent: true,
-        opacity: 0.14 + Math.random() * 0.18,
-        blending: THREE.AdditiveBlending,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      });
-      tileMaterials.push(mat);
-
-      const tile = new THREE.Mesh(tileGeo, mat);
-      const angle = Math.random() * Math.PI * 2;
-      const radius = 10 + Math.random() * 58;
-      tile.position.set(
-        Math.cos(angle) * radius,
-        Math.sin(angle) * radius,
-        RESET_Z_MIN + Math.random() * (WRAP_Z - RESET_Z_MIN)
-      );
-      tile.rotation.set(
-        (Math.random() - 0.5) * 0.5,
-        (Math.random() - 0.5) * 0.5,
-        Math.random() * Math.PI
-      );
-      tiles.push(tile);
-      scene.add(tile);
-    }
-
-    const resizeObserver = new ResizeObserver(() => {
-      if (!container || !renderer) return;
-      const w = container.clientWidth;
-      const h = Math.max(container.clientHeight, 1);
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
-    });
-    resizeObserver.observe(container);
-
-    const start = performance.now();
-    const duration = 2800;
     let rafId = 0;
-    let lastTime = start;
-
-    const tick = (now: number) => {
-      const dt = Math.min((now - lastTime) / 1000, 0.05);
-      lastTime = now;
-
-      const elapsed = now - start;
-      const t = Math.min(1, elapsed / duration);
-      // Smooth ease-in-out curve so the progress & warp feel deliberate
-      const easedT = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
-      setPercent(Math.round(easedT * 100));
-
-      if (!document.hidden && renderer) {
-        const speed = (1.75 + easedT * 1.95) * (dt * 60);
-        const posAttr = streakGeo.getAttribute('position') as THREE.BufferAttribute;
-
-        for (let i = 0; i < STREAK_COUNT; i++) {
-          positions[i * 6 + 2] += speed;
-          positions[i * 6 + 5] += speed;
-          if (positions[i * 6 + 2] > WRAP_Z) {
-            resetStreak(i, false);
-          }
-        }
-        posAttr.needsUpdate = true;
-
-        for (let i = 0; i < TILE_COUNT; i++) {
-          const tile = tiles[i];
-          tile.position.z += speed;
-          tile.rotation.z += 0.008 * (dt * 60);
-          if (tile.position.z > WRAP_Z) {
-            tile.position.z = RESET_Z_MIN + Math.random() * (RESET_Z_MAX - RESET_Z_MIN);
-          }
-        }
-
-        renderer.render(scene, camera);
+    const syncProgress = () => {
+      if (hasFinishedRef.current) return;
+      if (vid.duration && Number.isFinite(vid.duration) && vid.duration > 0) {
+        setProgress(Math.min(100, (vid.currentTime / vid.duration) * 100));
       }
-
-      if (t < 1) {
-        rafId = requestAnimationFrame(tick);
-      } else {
-        window.setTimeout(() => {
-          setDone(true);
-          onComplete?.();
-        }, 260);
-      }
+      rafId = requestAnimationFrame(syncProgress);
     };
-
-    rafId = requestAnimationFrame(tick);
+    rafId = requestAnimationFrame(syncProgress);
 
     return () => {
+      unlockCleanup?.();
+      window.clearTimeout(stallTimer);
       cancelAnimationFrame(rafId);
-      resizeObserver.disconnect();
-      streakGeo.dispose();
-      streakMat.dispose();
-      tileGeo.dispose();
-      for (const m of tileMaterials) {
-        m.dispose();
-      }
-      if (renderer) {
-        renderer.dispose();
-        if (renderer.domElement.parentNode === container) {
-          container.removeChild(renderer.domElement);
-        }
-      }
     };
-  }, [prefersReduced, onComplete]);
+  }, [visible, finishIntro]);
 
   return (
     <AnimatePresence>
-      {!done && (
+      {visible && (
         <motion.div
-          aria-hidden="true"
-          initial={{ opacity: 1 }}
+          role="dialog"
+          aria-modal="true"
+          aria-label="PocketPal launch introduction"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1, transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } }}
           exit={{
             opacity: 0,
-            scale: 1.04,
+            scale: 1.02,
             transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] },
           }}
-          className="fixed inset-0 z-[100] flex flex-col justify-between overflow-hidden bg-forest-deep text-[#eef3ee]"
+          className="fixed inset-0 z-[100] overflow-hidden bg-forest-deep text-[#eef3ee]"
         >
-          {/* Full-screen Three.js Warp Field */}
-          <div ref={hostRef} className="absolute inset-0 h-full w-full overflow-hidden" />
+          {/* Static poster fallback layer while video buffers */}
+          <img
+            src="./images/screen-today-dark.jpg"
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full object-cover opacity-20 blur-sm"
+          />
 
-          {/* Subtle top HUD */}
-          <div className="relative z-10 flex items-center justify-between px-6 py-5 font-mono text-[11px] tracking-[0.16em] text-[#96a59c] uppercase sm:px-10 sm:py-6">
-            <span>/POCKETPAL</span>
-            <span>OFFLINE SQLITE</span>
-            <span>{LINKS.version}</span>
-          </div>
+          {/* Full-screen edge-to-edge launch video */}
+          <video
+            ref={videoRef}
+            playsInline
+            preload="auto"
+            poster="./images/screen-today-dark.jpg"
+            onCanPlay={() => setVideoReady(true)}
+            onEnded={finishIntro}
+            onError={finishIntro}
+            className={`absolute inset-0 h-full w-full object-cover object-[50%_40%] transition-opacity duration-500 sm:object-center ${
+              videoReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          >
+            <source src="./videos/pocketpal-launch.mp4" type="video/mp4" />
+          </video>
 
-          {/* Centered Brand Mark & Wordmark */}
-          <div className="relative z-10 mx-auto flex flex-col items-center px-4 text-center">
-            <img
-              src="./images/pocketpal-icon.png"
-              alt=""
-              width={56}
-              height={56}
-              className="h-14 w-14 rounded-2xl border border-mint/30 shadow-[0_0_40px_rgba(82,183,146,0.35)]"
-            />
-            <p className="mt-4 font-mono text-2xl font-bold tracking-[0.28em] text-[#eef3ee] sm:text-3xl">
-              POCKETPAL
-            </p>
-            <p className="mt-2 font-mono text-[11px] tracking-[0.2em] text-mint uppercase">
-              INITIALIZING LOCAL LEDGER
-            </p>
-          </div>
+          {/* Dark forest-green & emerald vignette for HUD legibility */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(17,22,19,0.08)_0%,rgba(17,22,19,0.52)_70%,rgba(11,18,15,0.88)_100%)]"
+          />
 
-          {/* Bottom Progress */}
-          <div className="relative z-10 mx-auto flex w-full max-w-sm items-center gap-3 px-6 pb-8 font-mono text-xs text-[#96a59c]">
-            <div className="h-[2px] flex-1 overflow-hidden rounded-full bg-[#253229]">
-              <div
-                style={{ width: `${percent}%` }}
-                className="h-full bg-mint transition-[width] duration-75"
+          {/* Top Bar: Separate HTML Branding + Immediate Skip Intro Button */}
+          <div className="relative z-10 flex items-center justify-between px-5 py-5 sm:px-9 sm:py-7">
+            <div className="flex items-center gap-3">
+              <img
+                src="./images/pocketpal-icon.png"
+                alt="PocketPal"
+                width={36}
+                height={36}
+                className="h-9 w-9 rounded-xl border border-mint/35 shadow-[0_0_24px_rgba(82,183,146,0.3)]"
               />
+              <div>
+                <p className="font-mono text-xs font-bold tracking-[0.22em] text-white uppercase sm:text-sm">
+                  PocketPal
+                </p>
+                <p className="font-mono text-[10px] tracking-[0.14em] text-mint uppercase">
+                  {LINKS.version} · Offline SQLite
+                </p>
+              </div>
             </div>
-            <span className="w-10 text-right tabular-nums text-[#eef3ee]">
-              {percent}%
-            </span>
+
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const vid = videoRef.current;
+                  if (!vid) return;
+                  const nextMuted = !vid.muted;
+                  vid.muted = nextMuted;
+                  setIsMuted(nextMuted);
+                  if (!nextMuted && vid.paused) {
+                    void vid.play().catch(() => {});
+                  }
+                }}
+                aria-label={isMuted ? 'Unmute launch video' : 'Mute launch video'}
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-forest-deep/55 px-3.5 py-2 font-sans text-xs font-medium text-white/90 backdrop-blur-md transition-all hover:border-mint/55 hover:bg-forest/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mint sm:text-sm"
+              >
+                {isMuted ? (
+                  <>
+                    <VolumeX className="h-3.5 w-3.5 text-mint" aria-hidden="true" />
+                    <span>Unmute</span>
+                  </>
+                ) : (
+                  <>
+                    <Volume2 className="h-3.5 w-3.5 text-mint" aria-hidden="true" />
+                    <span className="hidden sm:inline">Sound On</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={finishIntro}
+                className="group inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-forest-deep/55 px-4 py-2 font-sans text-xs font-medium tracking-wide text-white/90 backdrop-blur-md transition-all hover:border-mint/55 hover:bg-forest/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mint sm:text-sm"
+              >
+                <span>Skip Intro</span>
+                <span
+                  aria-hidden="true"
+                  className="inline-block transition-transform duration-200 group-hover:translate-x-0.5"
+                >
+                  →
+                </span>
+              </button>
+            </div>
+          </div>
+
+          {/* Bottom Subtle Progress Indicator */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-5 pb-6 sm:px-9 sm:pb-8">
+            <div className="mx-auto flex max-w-6xl items-center gap-4">
+              <span className="hidden font-mono text-[10px] tracking-[0.18em] text-white/65 uppercase sm:inline">
+                Launch Film
+              </span>
+              <div className="h-[2px] flex-1 overflow-hidden rounded-full bg-white/15">
+                <div
+                  style={{ width: `${progress}%` }}
+                  className="h-full bg-mint transition-[width] duration-100 ease-linear"
+                />
+              </div>
+              <span className="font-mono text-[10px] tracking-[0.14em] text-white/70 tabular-nums">
+                ESC
+              </span>
+            </div>
           </div>
         </motion.div>
       )}

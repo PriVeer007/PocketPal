@@ -53,13 +53,24 @@ export default function App() {
   const [activeInstallStep, setActiveInstallStep] = useState(0);
   const [activeTechIdx, setActiveTechIdx] = useState(2);
   const [activeReleaseIdx, setActiveReleaseIdx] = useState(0);
+  const [introKey, setIntroKey] = useState(0);
+
+  const handleReplayIntro = () => {
+    try {
+      window.sessionStorage.removeItem('pocketpal_intro_seen');
+    } catch {
+      // Ignore storage errors
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+    setIntroKey((k) => k + 1);
+  };
 
   const heroInitial = prefersReduced ? false : { opacity: 0, y: 16 };
   const heroAnimate = { opacity: 1, y: 0 };
 
   return (
     <div id="top" className="min-h-screen bg-paper text-ink">
-      <IntroLoader />
+      <IntroLoader key={introKey} forceReplay={introKey > 0} />
       <ScrollProgressBar />
 
       <a
@@ -648,6 +659,24 @@ export default function App() {
             >
               Feedback Form
             </a>
+            <a
+              href="/404"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/404');
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
+              className="text-[#c8d4cd] hover:text-white"
+            >
+              404 Demo
+            </a>
+            <button
+              type="button"
+              onClick={handleReplayIntro}
+              className="cursor-pointer text-[#c8d4cd] hover:text-white"
+            >
+              Replay Intro
+            </button>
           </div>
         </div>
       </footer>
