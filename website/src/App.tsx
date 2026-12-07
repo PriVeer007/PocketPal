@@ -660,11 +660,10 @@ export default function App() {
               Feedback Form
             </a>
             <a
-              href="/404"
+              href="#/404"
               onClick={(e) => {
                 e.preventDefault();
-                window.history.pushState({}, '', '/404');
-                window.dispatchEvent(new PopStateEvent('popstate'));
+                window.location.hash = '#/404';
               }}
               className="text-[#c8d4cd] hover:text-white"
             >

@@ -5,20 +5,18 @@ import App from './App';
 import { NotFoundPage } from './components/not-found/NotFoundPage';
 import './index.css';
 
-function isNotFoundRoute(pathname: string, hash: string): boolean {
-  if (hash === '#/404') return true;
-  const clean = pathname.replace(/\/+$/, '') || '/';
-  return clean !== '/' && clean !== '/index.html';
+function isNotFoundRoute(hash: string, search: string): boolean {
+  return hash === '#/404' || new URLSearchParams(search).has('404');
 }
 
 function RootRouter() {
   const [notFound, setNotFound] = useState(() =>
-    isNotFoundRoute(window.location.pathname, window.location.hash)
+    isNotFoundRoute(window.location.hash, window.location.search)
   );
 
   useEffect(() => {
     const sync = () => {
-      setNotFound(isNotFoundRoute(window.location.pathname, window.location.hash));
+      setNotFound(isNotFoundRoute(window.location.hash, window.location.search));
     };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
@@ -29,12 +27,23 @@ function RootRouter() {
   }, []);
 
   const handleNavigate = (href: string) => {
-    window.history.pushState({}, '', href);
-    setNotFound(isNotFoundRoute(window.location.pathname, window.location.hash));
-    if (href.includes('#')) {
-      const id = href.split('#')[1];
+    const base = window.location.pathname;
+    if (href === '#/404' || href === '/404') {
+      window.history.pushState({}, '', `${base}#/404`);
+      setNotFound(true);
+      return;
+    }
+
+    const hashIdx = href.indexOf('#');
+    const targetId = hashIdx >= 0 ? href.slice(hashIdx + 1) : '';
+    const nextUrl = targetId && targetId !== 'top' ? `${base}#${targetId}` : base;
+
+    window.history.pushState({}, '', nextUrl);
+    setNotFound(false);
+
+    if (targetId && targetId !== 'top') {
       window.setTimeout(() => {
-        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+        document.getElementById(targetId)?.scrollIntoView({ behavior: 'smooth' });
       }, 60);
     } else {
       window.scrollTo({ top: 0, behavior: 'smooth' });

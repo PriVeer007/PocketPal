@@ -17,12 +17,12 @@ import {
 import { FloatingDigits } from './FloatingDigits';
 
 const SEARCH_TARGETS = [
-  { label: 'PocketPal Home', href: '/' },
-  { label: "What's New in V1.6.12", href: '/#whats-new' },
-  { label: 'Adaptive Pacing Lab', href: '/#pacing-lab' },
-  { label: '3D Artifact Showcase', href: '/#showcase' },
-  { label: 'Android APK Install Guide', href: '/#install' },
-  { label: 'Frequently Asked Questions', href: '/#faq' },
+  { label: 'PocketPal Home', href: '#top' },
+  { label: "What's New in V1.6.12", href: '#whats-new' },
+  { label: 'Adaptive Pacing Lab', href: '#pacing-lab' },
+  { label: '3D Artifact Showcase', href: '#showcase' },
+  { label: 'Android APK Install Guide', href: '#install' },
+  { label: 'Frequently Asked Questions', href: '#faq' },
 ];
 
 class CanvasErrorBoundary extends Component<
@@ -401,7 +401,7 @@ export function NotFoundPage({ onNavigate }: { onNavigate: (href: string) => voi
       >
         <button
           type="button"
-          onClick={() => onNavigate('/')}
+          onClick={() => onNavigate('#top')}
           className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/15 px-4 py-2 text-xs font-semibold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-all hover:bg-white/25 active:scale-95"
         >
           <Home className="h-3.5 w-3.5" aria-hidden="true" />
