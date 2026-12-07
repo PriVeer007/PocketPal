@@ -3,7 +3,17 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Volume2, VolumeX } from 'lucide-react';
 import { LINKS } from '../data/content';
 
-const INTRO_STORAGE_KEY = 'pocketpal_intro_seen';
+export const INTRO_STORAGE_KEY = 'pocketpal_intro_seen';
+
+export function shouldShowIntro(prefersReduced: boolean, forceReplay = false): boolean {
+  if (prefersReduced) return false;
+  if (forceReplay) return true;
+  try {
+    return window.sessionStorage.getItem(INTRO_STORAGE_KEY) !== '1';
+  } catch {
+    return true;
+  }
+}
 
 interface IntroLoaderProps {
   forceReplay?: boolean;
@@ -13,18 +23,12 @@ interface IntroLoaderProps {
 export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProps) {
   const prefersReduced = useReducedMotion() ?? false;
   const videoRef = useRef<HTMLVideoElement>(null);
+  const progressBarRef = useRef<HTMLDivElement>(null);
   const hasFinishedRef = useRef(false);
 
-  const [visible, setVisible] = useState<boolean>(() => {
-    if (prefersReduced) return false;
-    if (forceReplay) return true;
-    try {
-      return window.sessionStorage.getItem(INTRO_STORAGE_KEY) !== '1';
-    } catch {
-      return true;
-    }
-  });
-  const [progress, setProgress] = useState(0);
+  const [visible, setVisible] = useState<boolean>(() =>
+    shouldShowIntro(prefersReduced, forceReplay)
+  );
   const [videoReady, setVideoReady] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
 
@@ -47,10 +51,20 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
       // Ignore storage errors in restricted contexts
     }
 
-    setProgress(100);
+    if (progressBarRef.current) {
+      progressBarRef.current.style.transform = 'scaleX(1)';
+    }
     setVisible(false);
     onComplete?.();
   }, [onComplete]);
+
+  // If intro isn't shown (reduced motion or already seen), ensure parent is notified
+  useEffect(() => {
+    if (!visible && !hasFinishedRef.current) {
+      hasFinishedRef.current = true;
+      onComplete?.();
+    }
+  }, [visible, onComplete]);
 
   // Immediately skip if reduced motion is enabled
   useEffect(() => {
@@ -72,7 +86,7 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [visible, finishIntro]);
 
-  // Smooth progress tracking + autoplay safety fallback (never trap visitor)
+  // Zero-rerender progress bar + autoplay with sound & fallback
   useEffect(() => {
     if (!visible) return;
 
@@ -82,8 +96,6 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
       return;
     }
 
-    // Attempt unmuted playback first; if browser autoplay policy blocks sound,
-    // fall back to muted inline playback and unmute on first user gesture.
     let unlockCleanup: (() => void) | undefined;
 
     const startPlayback = async () => {
@@ -122,18 +134,24 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
     };
     void startPlayback();
 
-    // Safety timeout: if video hasn't started playing within 6s, reveal site
     const stallTimer = window.setTimeout(() => {
       if (!hasFinishedRef.current && vid.readyState < 2 && vid.currentTime === 0) {
         finishIntro();
       }
     }, 6000);
 
+    // Update GPU scaleX directly via ref — zero React re-renders during playback
     let rafId = 0;
     const syncProgress = () => {
       if (hasFinishedRef.current) return;
-      if (vid.duration && Number.isFinite(vid.duration) && vid.duration > 0) {
-        setProgress(Math.min(100, (vid.currentTime / vid.duration) * 100));
+      if (
+        progressBarRef.current &&
+        vid.duration &&
+        Number.isFinite(vid.duration) &&
+        vid.duration > 0
+      ) {
+        const ratio = Math.min(1, vid.currentTime / vid.duration);
+        progressBarRef.current.style.transform = `scaleX(${ratio})`;
       }
       rafId = requestAnimationFrame(syncProgress);
     };
@@ -154,23 +172,24 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
           aria-modal="true"
           aria-label="PocketPal launch introduction"
           initial={{ opacity: 0 }}
-          animate={{ opacity: 1, transition: { duration: 0.45, ease: [0.22, 1, 0.36, 1] } }}
+          animate={{ opacity: 1, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] } }}
           exit={{
             opacity: 0,
-            scale: 1.02,
-            transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] },
+            transition: { duration: 0.55, ease: [0.22, 1, 0.36, 1] },
           }}
           className="fixed inset-0 z-[100] overflow-hidden bg-forest-deep text-[#eef3ee]"
         >
-          {/* Static poster fallback layer while video buffers */}
-          <img
-            src="./images/screen-today-dark.jpg"
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 h-full w-full object-cover opacity-20 blur-sm"
-          />
+          {/* Static poster fallback only while video is buffering */}
+          {!videoReady && (
+            <img
+              src="./images/screen-today-dark.jpg"
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 h-full w-full object-cover opacity-20"
+            />
+          )}
 
-          {/* Full-screen edge-to-edge launch video */}
+          {/* Full-screen edge-to-edge launch video on its own GPU layer */}
           <video
             ref={videoRef}
             playsInline
@@ -179,17 +198,21 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
             onCanPlay={() => setVideoReady(true)}
             onEnded={finishIntro}
             onError={finishIntro}
-            className={`absolute inset-0 h-full w-full object-cover object-[50%_40%] transition-opacity duration-500 sm:object-center ${
+            className={`transform-gpu will-change-transform absolute inset-0 h-full w-full object-cover object-[50%_40%] transition-opacity duration-300 sm:object-center ${
               videoReady ? 'opacity-100' : 'opacity-0'
             }`}
           >
             <source src="./videos/pocketpal-launch.mp4" type="video/mp4" />
           </video>
 
-          {/* Dark forest-green & emerald vignette for HUD legibility */}
+          {/* Lightweight edge gradient for HUD legibility */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_45%,rgba(17,22,19,0.08)_0%,rgba(17,22,19,0.52)_70%,rgba(11,18,15,0.88)_100%)]"
+            className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-black/65 to-transparent"
+          />
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/65 to-transparent"
           />
 
           {/* Top Bar: Separate HTML Branding + Immediate Skip Intro Button */}
@@ -200,7 +223,7 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
                 alt="PocketPal"
                 width={36}
                 height={36}
-                className="h-9 w-9 rounded-xl border border-mint/35 shadow-[0_0_24px_rgba(82,183,146,0.3)]"
+                className="h-9 w-9 rounded-xl border border-mint/35"
               />
               <div>
                 <p className="font-mono text-xs font-bold tracking-[0.22em] text-white uppercase sm:text-sm">
@@ -226,7 +249,7 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
                   }
                 }}
                 aria-label={isMuted ? 'Unmute launch video' : 'Mute launch video'}
-                className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-forest-deep/55 px-3.5 py-2 font-sans text-xs font-medium text-white/90 backdrop-blur-md transition-all hover:border-mint/55 hover:bg-forest/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mint sm:text-sm"
+                className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-forest-deep/80 px-3.5 py-2 font-sans text-xs font-medium text-white/95 transition-colors hover:border-mint/60 hover:bg-forest hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mint sm:text-sm"
               >
                 {isMuted ? (
                   <>
@@ -244,7 +267,7 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
               <button
                 type="button"
                 onClick={finishIntro}
-                className="group inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-forest-deep/55 px-4 py-2 font-sans text-xs font-medium tracking-wide text-white/90 backdrop-blur-md transition-all hover:border-mint/55 hover:bg-forest/70 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mint sm:text-sm"
+                className="group inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-forest-deep/80 px-4 py-2 font-sans text-xs font-medium tracking-wide text-white/95 transition-colors hover:border-mint/60 hover:bg-forest hover:text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mint sm:text-sm"
               >
                 <span>Skip Intro</span>
                 <span
@@ -257,7 +280,7 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
             </div>
           </div>
 
-          {/* Bottom Subtle Progress Indicator */}
+          {/* Bottom Subtle GPU-Accelerated Progress Indicator */}
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-5 pb-6 sm:px-9 sm:pb-8">
             <div className="mx-auto flex max-w-6xl items-center gap-4">
               <span className="hidden font-mono text-[10px] tracking-[0.18em] text-white/65 uppercase sm:inline">
@@ -265,8 +288,9 @@ export function IntroLoader({ forceReplay = false, onComplete }: IntroLoaderProp
               </span>
               <div className="h-[2px] flex-1 overflow-hidden rounded-full bg-white/15">
                 <div
-                  style={{ width: `${progress}%` }}
-                  className="h-full bg-mint transition-[width] duration-100 ease-linear"
+                  ref={progressBarRef}
+                  style={{ transform: 'scaleX(0)' }}
+                  className="h-full w-full origin-left bg-mint will-change-transform"
                 />
               </div>
               <span className="font-mono text-[10px] tracking-[0.14em] text-white/70 tabular-nums">

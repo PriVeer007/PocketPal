@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { CurvedGallery3D } from './components/CurvedGallery3D';
-import { IntroLoader } from './components/IntroLoader';
+import { IntroLoader, shouldShowIntro } from './components/IntroLoader';
 import { Reveal, ScrollProgressBar } from './components/MotionPrimitives';
 import { Navbar } from './components/Navbar';
 import { PacingCalculator } from './components/PacingCalculator';
@@ -54,6 +54,7 @@ export default function App() {
   const [activeTechIdx, setActiveTechIdx] = useState(2);
   const [activeReleaseIdx, setActiveReleaseIdx] = useState(0);
   const [introKey, setIntroKey] = useState(0);
+  const [introDone, setIntroDone] = useState(() => !shouldShowIntro(prefersReduced ?? false, false));
 
   const handleReplayIntro = () => {
     try {
@@ -62,6 +63,7 @@ export default function App() {
       // Ignore storage errors
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
+    setIntroDone(false);
     setIntroKey((k) => k + 1);
   };
 
@@ -70,7 +72,11 @@ export default function App() {
 
   return (
     <div id="top" className="min-h-screen bg-paper text-ink">
-      <IntroLoader key={introKey} forceReplay={introKey > 0} />
+      <IntroLoader
+        key={introKey}
+        forceReplay={introKey > 0}
+        onComplete={() => setIntroDone(true)}
+      />
       <ScrollProgressBar />
 
       <a
@@ -166,9 +172,13 @@ export default function App() {
               transition={{ duration: 0.55, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
               className="min-w-0 lg:col-span-6"
             >
-              <Suspense fallback={<HeroFallbackCard />}>
-                <ThreeDPaperHero />
-              </Suspense>
+              {introDone ? (
+                <Suspense fallback={<HeroFallbackCard />}>
+                  <ThreeDPaperHero />
+                </Suspense>
+              ) : (
+                <HeroFallbackCard />
+              )}
             </motion.div>
           </div>
         </section>
@@ -217,7 +227,7 @@ export default function App() {
             <div className="mt-10 grid gap-6 md:grid-cols-3">
               <Reveal delay={0.04}>
                 <SpotlightCard className="flex flex-col justify-between rounded-2xl border border-border-subtle bg-paper p-6">
-                  <CycleCoin3D />
+                  {introDone ? <CycleCoin3D /> : <div className="h-48 sm:h-56" />}
                   <div className="mt-4 border-t border-border-subtle pt-4">
                     <span className="font-mono text-[11px] font-bold tracking-wider text-forest uppercase">
                       01 · Cycle &amp; Rollover
@@ -235,7 +245,7 @@ export default function App() {
 
               <Reveal delay={0.1}>
                 <SpotlightCard className="flex flex-col justify-between rounded-2xl border border-border-subtle bg-paper p-6">
-                  <CategoryChart3D />
+                  {introDone ? <CategoryChart3D /> : <div className="h-48 sm:h-56" />}
                   <div className="mt-4 border-t border-border-subtle pt-4">
                     <span className="font-mono text-[11px] font-bold tracking-wider text-forest uppercase">
                       02 · Visual Insights
@@ -253,7 +263,7 @@ export default function App() {
 
               <Reveal delay={0.16}>
                 <SpotlightCard className="flex flex-col justify-between rounded-2xl border border-border-subtle bg-paper p-6">
-                  <SqliteVault3D />
+                  {introDone ? <SqliteVault3D /> : <div className="h-48 sm:h-56" />}
                   <div className="mt-4 border-t border-border-subtle pt-4">
                     <span className="font-mono text-[11px] font-bold tracking-wider text-forest uppercase">
                       03 · Local Persistence
@@ -279,7 +289,7 @@ export default function App() {
         <PacingCalculator />
 
         {/* 5. AnimatiCSS-Style Pinned 3D Swirl Scroll Gallery */}
-        <CurvedGallery3D />
+        {introDone && <CurvedGallery3D />}
 
         {/* 6. Interactive Android APK Install Stepper + Architecture Inspector */}
         <section id="install" className="border-b border-border-subtle bg-surface py-16 sm:py-24">
