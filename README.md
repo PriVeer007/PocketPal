@@ -50,6 +50,8 @@ Versions below are the versions declared in `package.json`.
 
 ## Application architecture
 
+[![Architecture diagram of priveer007/pocketpal](https://gitdiagram.com/priveer007/pocketpal/diagram.png)](https://gitdiagram.com/priveer007/pocketpal?utm_source=readme&utm_medium=picture)
+
 ### Navigation
 
 Expo Router routes live in [`src/app/`](./src/app/); `src/app/_layout.tsx` provides the database context, navigation theme, notification handling, and tutorial overlay. The main routes include Today (`index.tsx`), Activity, Insights, Goals, Profile, transaction and goal forms, onboarding, tutorial, and JSON restore.
