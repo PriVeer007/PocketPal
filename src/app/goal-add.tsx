@@ -5,6 +5,7 @@ import { ActionButton, AppText, Screen, SpotlightTarget, Surface, ui, usePalette
 import { formatMoney, reconcileGoalBalances, toMinorUnits } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
+import { hapticFinancialSuccess } from '@/components/motion';
 
 export default function AddToGoalScreen() {
   const p = usePalette();
@@ -50,6 +51,7 @@ export default function AddToGoalScreen() {
     setSaving(true);
     try {
       await addToGoal(goal.id, minor);
+      if (!tutorialMode) void hapticFinancialSuccess('goal');
       if (tutorialMode) markTutorialAction('allocate-demo-savings');
       router.back();
     } catch {

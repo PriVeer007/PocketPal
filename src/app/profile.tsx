@@ -1,3 +1,4 @@
+import { requestBudgetModeConfirmation } from "@/budget-mode-confirmation.mjs";
 import {
   ActionButton,
   AppScaffold,
@@ -10,8 +11,8 @@ import {
   useAccentForeground,
   usePalette,
 } from "@/components/app-ui";
+import { hapticFinancialSuccess } from "@/components/motion";
 import { Spacing } from "@/constants/theme";
-import { requestBudgetModeConfirmation } from "@/budget-mode-confirmation.mjs";
 import {
   currencyDigits,
   generateBackupJSON,
@@ -260,7 +261,8 @@ export default function ProfileScreen() {
       (mode === budgetModeState.activeMode &&
         budgetModeState.scheduledMode === null) ||
       budgetModeSaving
-    ) return;
+    )
+      return;
     if (mode === "no_cycle") {
       const confirmSwitch = () => {
         setBudgetModeSaving(true);
@@ -268,6 +270,7 @@ export default function ProfileScreen() {
           .then(() => {
             setError("");
             setNotice("No Fixed Cycle budgeting enabled.");
+            if (!tutorialMode) void hapticFinancialSuccess("selection");
             if (tutorialMode) markTutorialAction("preview-budget-mode");
           })
           .catch(() => setError("Could not change budgeting mode."))
@@ -307,6 +310,7 @@ export default function ProfileScreen() {
       })
         .then(() => {
           setError("");
+          if (!tutorialMode) void hapticFinancialSuccess("selection");
           setNotice(
             `Monthly Cycle resumed. Your current cycle resets on ${resetDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`,
           );
@@ -330,6 +334,7 @@ export default function ProfileScreen() {
   const changeAppearance = async (mode: "system" | "light" | "dark") => {
     try {
       await savePreferences({ themeMode: mode });
+      if (!tutorialMode) void hapticFinancialSuccess("selection");
       if (tutorialMode) markTutorialAction("preview-theme");
       setError("");
       setNotice("Appearance updated.");
@@ -341,6 +346,7 @@ export default function ProfileScreen() {
   const changePacingMode = async (mode: "adaptive" | "fixed") => {
     try {
       await savePreferences({ pacingMode: mode });
+      if (!tutorialMode) void hapticFinancialSuccess("selection");
       setError("");
       setNotice(`Pacing set to ${mode === "adaptive" ? "Adaptive" : "Fixed"}.`);
     } catch {
@@ -590,7 +596,8 @@ export default function ProfileScreen() {
                       day: "numeric",
                       year: "numeric",
                     })}
-                    . No Fixed Cycle remains active until then. Select Monthly Cycle above to resume it now.
+                    . No Fixed Cycle remains active until then. Select Monthly
+                    Cycle above to resume it now.
                   </AppText>
                 </Surface>
               ) : null}
@@ -724,11 +731,12 @@ export default function ProfileScreen() {
           <SectionTitle
             title="Monthly Allowance"
             detail={
-              budgetModeState.scheduledMode === "monthly_cycle" && budgetModeState.effectiveAt
+              budgetModeState.scheduledMode === "monthly_cycle" &&
+              budgetModeState.effectiveAt
                 ? `The monthly allowance becomes active on ${budgetModeState.effectiveAt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`
                 : budgetModeState.activeMode === "monthly_cycle"
-                ? "The recurring amount you plan your everyday spending around."
-                : "Configure this amount before switching to Monthly Cycle."
+                  ? "The recurring amount you plan your everyday spending around."
+                  : "Configure this amount before switching to Monthly Cycle."
             }
           />
           <Surface style={{ gap: Spacing.twelve }}>
@@ -1057,7 +1065,7 @@ export default function ProfileScreen() {
               <View style={{ flex: 1 }}>
                 <AppText variant="headline">PocketPal</AppText>
                 <AppText variant="caption" color={p.textSecondary}>
-                  Version 1.6.12 · Offline Edition
+                  Version 1.6.23 · Offline Edition
                 </AppText>
               </View>
             </View>

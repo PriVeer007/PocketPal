@@ -1,5 +1,5 @@
 import React, { PropsWithChildren, useEffect } from 'react';
-import { Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -8,6 +8,8 @@ import Animated, {
   withTiming,
   withDelay,
 } from 'react-native-reanimated';
+import { Canvas, Circle } from '@shopify/react-native-skia';
+import * as Haptics from 'expo-haptics';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -135,6 +137,88 @@ export function MotionSelectedView({
     transform: [{ scale: scale.value }],
   }));
   return <Animated.View style={[style, animatedStyle]}>{children}</Animated.View>;
+}
+
+export type MoneyEffectKind = 'incoming' | 'outgoing' | 'savings' | 'success';
+
+export function MoneyBurst({
+  kind,
+}: {
+  kind: MoneyEffectKind;
+}) {
+  const reducedMotion = useReducedMotion();
+  const progress = useSharedValue(reducedMotion ? 1 : 0);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      progress.value = 1;
+      return;
+    }
+    progress.value = 0;
+    progress.value = withTiming(1, {
+      duration: 850,
+      easing: Motion.easing.out,
+    });
+  }, [progress, reducedMotion]);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    opacity: 1 - progress.value * 0.35,
+    transform: [
+      { scale: 0.82 + progress.value * 0.18 },
+      { translateY: (1 - progress.value) * (kind === 'outgoing' ? 18 : -12) },
+    ],
+  }));
+
+  const coins = [
+    { cx: 76, cy: 12, r: 7 },
+    { cx: 112, cy: 38, r: 5 },
+    { cx: 132, cy: 82, r: 6 },
+    { cx: 104, cy: 124, r: 5 },
+    { cx: 48, cy: 124, r: 6 },
+    { cx: 20, cy: 82, r: 5 },
+    { cx: 40, cy: 38, r: 7 },
+  ];
+  const accent = kind === 'outgoing' ? '#C47857' : kind === 'savings' ? '#D8B65A' : '#59CA89';
+
+  if (reducedMotion) return null;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute',
+          width: 152,
+          height: 152,
+          alignSelf: 'center',
+          zIndex: 20,
+        },
+        animatedStyle,
+      ]}
+    >
+      <Canvas style={{ width: 152, height: 152 }}>
+        {coins.map((coin, index) => (
+          <Circle
+            key={index}
+            cx={coin.cx}
+            cy={coin.cy}
+            r={coin.r}
+            color={index % 2 === 0 ? accent : '#F2D477'}
+          />
+        ))}
+      </Canvas>
+    </Animated.View>
+  );
+}
+
+export async function hapticFinancialSuccess(
+  kind: 'selection' | 'transaction' | 'goal' = 'transaction'
+) {
+  if (Platform.OS === 'web') return;
+  await Haptics.notificationAsync(
+    kind === 'selection'
+      ? Haptics.NotificationFeedbackType.Success
+      : Haptics.NotificationFeedbackType.Success
+  ).catch(() => undefined);
 }
 
 export function useAnimatedProgress(value: number) {

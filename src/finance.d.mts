@@ -73,6 +73,8 @@ export function budgetThresholdCrossing(
   denominatorMinor: number
 ): 'low' | 'critical' | 'exhausted' | null;
 export const CYCLE_BUDGET_TOP_UP_SOURCE: 'Allowance';
+export const CANONICAL_INCOME_SOURCES: readonly ['Allowance', 'Scholarship', 'Part-time work', 'Freelance', 'Other'];
+export function incomeSourceFilterOptions(incomes?: Array<{ source?: string | null }>): string[];
 export function calculateBudgetSummary(params: {
   allowanceMinor?: number;
   rolloverMinor?: number;

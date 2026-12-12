@@ -18,6 +18,7 @@ import { allowanceProgress, formatMoney, reconcileGoalBalances } from '@/finance
 import { Goal, useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
+import { LinearGradient } from 'expo-linear-gradient';
 import { MotionEntrance } from '@/components/motion';
 
 export default function GoalsScreen() {
@@ -79,7 +80,18 @@ export default function GoalsScreen() {
           <>
             {/* Overview Banner */}
             <MotionEntrance delay={0} disableAnimation={tutorialMode}>
-            <Surface style={{ padding: Spacing.twenty, backgroundColor: p.accentSoft, borderColor: p.accentSoft, gap: Spacing.eight }}>
+            <LinearGradient
+              colors={[p.accentSoft, p.backgroundElement]}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={{
+                padding: Spacing.twenty,
+                borderRadius: 18,
+                borderWidth: 1,
+                borderColor: p.accentSoft,
+                gap: Spacing.eight,
+              }}
+            >
               <AppText variant="eyebrow" color={p.accent}>
                 SAVINGS PROGRESS
               </AppText>
@@ -90,7 +102,7 @@ export default function GoalsScreen() {
                 across {goals.length} {goals.length === 1 ? 'goal' : 'goals'} · {completedCount} reached
                 {totalTarget > 0 ? ` of ${formatMoney(totalTarget, preferences.currency)} total targets` : ''}
               </AppText>
-            </Surface>
+            </LinearGradient>
             </MotionEntrance>
 
             <SectionTitle title="Your Targets" detail="Small, steady contributions add up" />

@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
@@ -40,7 +40,7 @@ import {
 import type { ActivityRecord } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
-import { Motion, MotionEntrance } from '@/components/motion';
+import { hapticFinancialSuccess, MoneyBurst, Motion, MotionEntrance } from '@/components/motion';
 
 function formatSignedMoney(minor: number, currency: string) {
   return minor < 0
@@ -113,6 +113,8 @@ export default function Dashboard() {
   const { preferences, expenses, incomes, goalRecords, goalTransactions, budgets, zeroSpendDays, tutorialMode } = useFinance();
   const [now, setNow] = useState(() => new Date());
   const [budgetBreakdownExpanded, setBudgetBreakdownExpanded] = useState(false);
+  const [moneyEffect, setMoneyEffect] = useState<'incoming' | 'outgoing' | null>(null);
+  const previousRemainingRef = useRef<number | null>(null);
   useEffect(() => {
     const nextDay = new Date();
     nextDay.setHours(24, 0, 0, 0);
@@ -200,6 +202,16 @@ export default function Dashboard() {
     ]
   );
   const remaining = isNoCycleView ? noCycleSummary.availableMinor : budgetSummary.availableMinor;
+  useEffect(() => {
+    if (tutorialMode) return;
+    const previous = previousRemainingRef.current;
+    previousRemainingRef.current = remaining;
+    if (previous === null || previous === remaining) return;
+    setMoneyEffect(remaining > previous ? 'incoming' : 'outgoing');
+    void hapticFinancialSuccess('transaction');
+    const timeout = setTimeout(() => setMoneyEffect(null), 900);
+    return () => clearTimeout(timeout);
+  }, [remaining, tutorialMode]);
   const daysElapsed = useMemo(
     () => elapsedCycleDays(start, now),
     [now, start]
@@ -264,6 +276,8 @@ export default function Dashboard() {
       >
         {/* Main Balance Hero Card */}
         <MotionEntrance delay={0} disableAnimation={tutorialMode}>
+        <View style={{ position: 'relative' }}>
+        {moneyEffect ? <MoneyBurst kind={moneyEffect} /> : null}
         <SpotlightTarget targetId="dashboard-balance">
         <Surface style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }]}>
           <View style={[ui.row, { justifyContent: 'space-between' }]}>
@@ -336,6 +350,7 @@ export default function Dashboard() {
           )}
         </Surface>
         </SpotlightTarget>
+        </View>
         </MotionEntrance>
 
         {!isNoCycleView && !tutorialMode ? (
