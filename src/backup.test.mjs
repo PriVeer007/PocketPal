@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  advanceMonthlyRollover,
   calculateBudgetSummary,
   calculateCycleLedgerTotals,
   calculateNoCycleSummary,
@@ -15,6 +16,13 @@ import {
   sumReservedSavingsMinor,
   validateBackupPayload,
 } from './finance.mjs';
+import {
+  DEFAULT_RESTORE_FILE_SIZE_BYTES,
+  MAX_PASTED_BACKUP_CHARS,
+  MAX_RESTORE_FILE_SIZE_BYTES,
+  getRestoreFileSizeLimitBytes,
+  parseRestoreBackupJSON,
+} from './restore-backup.mjs';
 
 const demoPath = path.join(process.cwd(), 'demo-backups', 'presentation-demo-backup.json');
 
@@ -273,6 +281,128 @@ test('backup validator rejects malformed records, duplicate IDs, and invalid zer
   }), /Invalid PocketPal backup file/);
 });
 
+test('restore limits scale to device memory and bound paste/file sizes', () => {
+  const mib = 1024 * 1024;
+  assert.equal(getRestoreFileSizeLimitBytes({ appHeapBytes: 256 * mib, deviceMemoryBytes: 4 * 1024 * mib }), Math.floor(256 * mib * 0.02));
+  assert.equal(getRestoreFileSizeLimitBytes({ appHeapBytes: 4 * 1024 * mib, deviceMemoryBytes: 16 * 1024 * mib }), MAX_RESTORE_FILE_SIZE_BYTES);
+  assert.equal(getRestoreFileSizeLimitBytes({ deviceMemoryBytes: 1024 * mib }), Math.floor(1024 * mib * 0.005));
+  assert.equal(getRestoreFileSizeLimitBytes({}), DEFAULT_RESTORE_FILE_SIZE_BYTES);
+  assert.equal(MAX_PASTED_BACKUP_CHARS, 5 * mib);
+});
+
+test('progressively larger JSON backup files restore with exact counts and financial totals', () => {
+  const payload = {
+    app: 'PocketPal',
+    version: 1,
+    schemaVersion: 1,
+    preferences: {
+      name: 'Large Backup Test',
+      currency: 'INR',
+      allowanceMinor: 1200000,
+      cycleStartDay: 1,
+      budgetingMode: 'monthly_cycle',
+      noCycleOpeningBalanceMinor: 0,
+      noCycleExpensesThroughId: 0,
+      noCycleIncomesThroughId: 0,
+      noCycleGoalTransactionsThroughId: 0,
+      monthlyEffectiveAt: null,
+      monthlyRolloverMinor: 0,
+      monthlyRolloverCycleStart: null,
+      themeMode: 'system',
+      pacingMode: 'adaptive',
+      onboarded: true,
+      budgetNotificationsEnabled: true,
+      inAppBudgetAlertsEnabled: true,
+      dailyCheckInEnabled: false,
+      dailyCheckInHour: 20,
+      dailyCheckInMinute: 0,
+    },
+    expenses: [{
+      id: 1,
+      amountMinor: 12500,
+      title: 'Lunch',
+      category: 'Food',
+      occurredAt: '2026-12-05T10:00:00.000Z',
+      note: '',
+    }],
+    incomes: [{
+      id: 2,
+      amountMinor: 500000,
+      title: 'Allowance',
+      source: 'Allowance',
+      occurredAt: '2026-12-01T09:00:00.000Z',
+      note: null,
+    }],
+    goals: [],
+    budgets: { Food: 300000 },
+    zeroSpendDays: [],
+    goalTransactions: [],
+  };
+  const base = JSON.stringify(payload);
+  const baseLength = base.length;
+  const sizes = [Math.max(1024, baseLength), 1024 * 1024, 2 * 1024 * 1024, MAX_PASTED_BACKUP_CHARS];
+  const tempDirectory = fs.mkdtempSync(path.join(process.cwd(), 'restore-backup-test-'));
+
+  try {
+    for (const [index, targetLength] of sizes.entries()) {
+      payload.expenses[0].note = 'x'.repeat(targetLength - baseLength);
+      const sourceJSON = JSON.stringify(payload);
+      assert.equal(sourceJSON.length, targetLength);
+      const sourcePath = path.join(tempDirectory, `backup-${index}.json`);
+      fs.writeFileSync(sourcePath, sourceJSON, 'utf8');
+
+      const contents = fs.readFileSync(sourcePath, 'utf8');
+      const { data: parsed, info } = parseRestoreBackupJSON(contents);
+      assert.equal(info.expenseCount, 1);
+      assert.equal(info.incomeCount, 1);
+      assert.equal(parsed.expenses[0].note, payload.expenses[0].note);
+
+      const db = createIsolatedDatabase();
+      try {
+        restoreIntoIsolatedDatabase(db, parsed);
+        const restored = exportIsolatedDatabase(db);
+        assert.equal(restored.expenses.length, 1);
+        assert.equal(restored.incomes.length, 1);
+        assert.equal(financialSummary(restored).totals.expenseMinor, 12500);
+        assert.equal(financialSummary(restored).totals.incomeMinor, 500000);
+      } finally {
+        db.close();
+      }
+    }
+
+    const oversized = `${fs.readFileSync(path.join(tempDirectory, 'backup-3.json'), 'utf8')} `;
+    assert.throws(
+      () => parseRestoreBackupJSON(oversized),
+      new RegExp(`${MAX_PASTED_BACKUP_CHARS.toLocaleString()} character limit`)
+    );
+    assert.throws(() => parseRestoreBackupJSON('{"app":"PocketPal",'), /Invalid PocketPal backup file/);
+    const unsupported = JSON.parse(base);
+    unsupported.version = 99;
+    unsupported.schemaVersion = 99;
+    assert.throws(() => parseRestoreBackupJSON(JSON.stringify(unsupported)), /Invalid PocketPal backup file/);
+  } finally {
+    fs.rmSync(tempDirectory, { recursive: true, force: true });
+  }
+});
+
+test('restore screen retains controlled paste and forwards only validated data to import', () => {
+  const restoreScreen = fs.readFileSync(path.join(process.cwd(), 'src', 'app', 'restore.tsx'), 'utf8');
+  const restoreStore = fs.readFileSync(path.join(process.cwd(), 'src', 'store.tsx'), 'utf8');
+  const input = restoreScreen.match(/<TextInput[\s\S]*?\/>/)?.[0] ?? '';
+
+  assert.match(input, /value=\{jsonText\}/);
+  assert.match(input, /setJsonText\(value\)/);
+  assert.doesNotMatch(input, /maxLength=/);
+  assert.match(restoreScreen, /await restoreBackup\(validatedBackup\)/);
+  assert.match(restoreScreen, /File\.pickFileAsync\(\{ mimeTypes: \['application\/json', 'text\/json'\] \}\)/);
+  assert.match(restoreScreen, /file\.json\(\)/);
+  assert.match(restoreScreen, /file\.size > fileSizeLimitBytes/);
+  assert.match(restoreScreen, /setProgress\('Validating backup data…'\)/);
+  assert.match(restoreStore, /parseRestoreBackupJSON\(backup\)/);
+  assert.match(restoreStore, /validateRestoreBackupData\(backup\)/);
+  assert.doesNotMatch(restoreScreen, /setJsonText\(parsedFile/);
+});
+
 test('all bundled version-one backups remain compatible', () => {
   const backupDirectory = path.join(process.cwd(), 'demo-backups');
   const backupFiles = fs.readdirSync(backupDirectory).filter((file) => file.endsWith('.json'));
@@ -398,7 +528,8 @@ test('failed isolated restore rolls back prior records instead of leaving a part
 test('production restore validates before enabling its bypass and applies data transactionally', () => {
   const storeSource = fs.readFileSync(path.join(process.cwd(), 'src', 'store.tsx'), 'utf8');
   const restoreStart = storeSource.indexOf('const restoreBackup = useCallback');
-  const validationIndex = storeSource.indexOf('validateBackupPayload(payload)', restoreStart);
+  const validationIndex = storeSource.indexOf('parseRestoreBackupJSON(backup)', restoreStart);
+  const parsedObjectValidationIndex = storeSource.indexOf('validateRestoreBackupData(backup)', restoreStart);
   const bypassIndex = storeSource.indexOf('restoreInProgressRef.current = true;', restoreStart);
   const applyStart = storeSource.indexOf('const applyPayload = async', restoreStart);
   const transactionIndex = storeSource.indexOf('await db.withTransactionAsync(async () => {', applyStart);
@@ -406,60 +537,115 @@ test('production restore validates before enabling its bypass and applies data t
 
   assert.ok(restoreStart >= 0);
   assert.ok(validationIndex > restoreStart);
+  assert.ok(parsedObjectValidationIndex > restoreStart);
   assert.ok(bypassIndex > validationIndex);
+  assert.ok(bypassIndex > parsedObjectValidationIndex);
   assert.ok(transactionIndex > applyStart && transactionIndex < importIndex);
 });
 
-test('presentation backup is importable and financially reconciles through an isolated database', () => {
+test('presentation backup covers every day and round-trips through isolated SQLite', () => {
   assert.ok(fs.existsSync(demoPath), 'presentation backup must exist');
   const backup = JSON.parse(fs.readFileSync(demoPath, 'utf8'));
   assert.doesNotThrow(() => validateBackupPayload(backup));
 
+  const financialTransactions = [...backup.expenses, ...backup.incomes];
+  const dateKeys = financialTransactions
+    .map(({ occurredAt }) => {
+      const timestamp = Date.parse(occurredAt);
+      assert.ok(Number.isFinite(timestamp), `${occurredAt} must be a valid transaction date`);
+      assert.equal(new Date(timestamp).toISOString(), occurredAt, `${occurredAt} must use a valid canonical timestamp`);
+      return occurredAt.slice(0, 10);
+    })
+    .sort();
+  for (const records of [backup.expenses, backup.incomes, backup.goalTransactions]) {
+    const timestamps = records.map(({ occurredAt }) => Date.parse(occurredAt));
+    assert.deepEqual(timestamps, [...timestamps].sort((a, b) => a - b), 'each transaction ledger must be chronologically ordered');
+  }
+  const start = new Date(`${dateKeys[0]}T00:00:00.000Z`);
+  const end = new Date(`${dateKeys.at(-1)}T00:00:00.000Z`);
+  const calendarDays = Math.round((end - start) / 86400000) + 1;
+  assert.ok(calendarDays >= 40, 'presentation data must cover at least 40 calendar days');
+  assert.notEqual(dateKeys[0].slice(0, 7), dateKeys.at(-1).slice(0, 7), 'coverage must cross a month boundary');
+
+  const countByDate = new Map();
+  for (const dateKey of dateKeys) countByDate.set(dateKey, (countByDate.get(dateKey) ?? 0) + 1);
+  for (let day = 0; day < calendarDays; day += 1) {
+    const date = new Date(start);
+    date.setUTCDate(date.getUTCDate() + day);
+    const dateKey = date.toISOString().slice(0, 10);
+    assert.ok(countByDate.has(dateKey), `${dateKey} must be represented`);
+    assert.ok(countByDate.get(dateKey) >= 2, `${dateKey} must have at least two income/expense transactions`);
+  }
+  assert.ok(financialTransactions.length >= 80, 'presentation data must include at least 80 qualifying transactions');
+
+  const allIds = [...financialTransactions, ...backup.goalTransactions].map(({ id }) => id);
+  assert.equal(new Set(allIds).size, allIds.length, 'all income, expense, and savings transaction IDs must be unique');
+  const distinctRecords = financialTransactions.map((transaction) => [
+    backup.expenses.includes(transaction) ? 'expense' : 'income',
+    transaction.occurredAt,
+    transaction.amountMinor,
+    transaction.title,
+    transaction.category ?? transaction.source,
+  ].join('|'));
+  assert.equal(new Set(distinctRecords).size, distinctRecords.length, 'financial activity must not contain duplicate transactions');
+  for (const source of ['Allowance', 'Scholarship', 'Part-time work', 'Freelance', 'Other']) {
+    assert.ok(backup.incomes.some((income) => income.source === source), `dataset must include ${source} income`);
+  }
+  assert.ok(backup.incomes.some((income) => income.source === 'Design award'), 'dataset must include a custom income source');
+
+  const originalSummary = financialSummary(backup);
+  const wholeDatasetTotals = calculateCycleLedgerTotals({
+    cycleStartDate: start,
+    cycleEndDate: new Date(end.getTime() + 86400000),
+    expenses: backup.expenses,
+    incomes: backup.incomes,
+    goalTransactions: backup.goalTransactions,
+  });
+  const cycleOpeningFunds = backup.preferences.allowanceMinor +
+    backup.preferences.monthlyRolloverMinor +
+    originalSummary.budget.incomeTopUpMinor;
+  assert.equal(originalSummary.budget.adjustedCycleBudgetMinor, cycleOpeningFunds);
+  const expectedRollover = advanceMonthlyRollover({
+    rolloverMinor: 0,
+    cycleStartDate: '2026-10-01',
+    targetCycleStartDate: '2026-12-01',
+    cycleStartDay: backup.preferences.cycleStartDay,
+    allowanceMinor: backup.preferences.allowanceMinor,
+    expenses: backup.expenses,
+    incomes: backup.incomes,
+    goalTransactions: backup.goalTransactions,
+  });
+  assert.equal(backup.preferences.monthlyRolloverMinor, expectedRollover.rolloverMinor);
+  assert.equal(backup.preferences.monthlyRolloverCycleStart, expectedRollover.cycleStartDate);
+
   const db = createIsolatedDatabase();
-  for (const expense of backup.expenses) {
-    db.prepare('INSERT INTO expenses (id, amount_minor, title, category, occurred_at, reflection, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(expense.id, expense.amountMinor, expense.title, expense.category, expense.occurredAt, expense.reflection ?? null, expense.note ?? null, expense.occurredAt);
+  try {
+    restoreIntoIsolatedDatabase(db, backup);
+    const restored = exportIsolatedDatabase(db);
+    assert.deepEqual(restored.preferences, backup.preferences);
+    assert.deepEqual(restored.expenses, backup.expenses);
+    assert.deepEqual(restored.incomes, backup.incomes);
+    assert.deepEqual(restored.goals, backup.goals);
+    assert.deepEqual(restored.goalTransactions, [...backup.goalTransactions].sort((a, b) => a.id - b.id));
+    assert.deepEqual(restored.budgets, backup.budgets);
+    assert.deepEqual(restored.zeroSpendDays, backup.zeroSpendDays);
+    assert.deepEqual(financialSummary(restored), originalSummary);
+
+    const dbExpenseMinor = db.prepare('SELECT COALESCE(SUM(amount_minor), 0) AS n FROM expenses').get().n;
+    const dbIncomeMinor = db.prepare('SELECT COALESCE(SUM(amount_minor), 0) AS n FROM incomes').get().n;
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM expenses').get().n, backup.expenses.length);
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM incomes').get().n, backup.incomes.length);
+    assert.equal(dbExpenseMinor, wholeDatasetTotals.expenseMinor);
+    assert.equal(dbIncomeMinor, wholeDatasetTotals.incomeMinor);
+    assert.equal(wholeDatasetTotals.savingsAllocatedMinor, originalSummary.savings.depositsMinor);
+    assert.equal(wholeDatasetTotals.savingsWithdrawnMinor, originalSummary.savings.withdrawalsMinor);
+
+    const reexported = exportIsolatedDatabase(db);
+    assert.deepEqual(reexported.expenses, backup.expenses);
+    assert.deepEqual(reexported.incomes, backup.incomes);
+    assert.deepEqual(reexported.goalTransactions, [...backup.goalTransactions].sort((a, b) => a.id - b.id));
+    assert.deepEqual(financialSummary(reexported), originalSummary);
+  } finally {
+    db.close();
   }
-  for (const income of backup.incomes) {
-    db.prepare('INSERT INTO incomes (id, amount_minor, title, source, occurred_at, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(income.id, income.amountMinor, income.title, income.source, income.occurredAt, income.note ?? null, income.occurredAt);
-  }
-  for (const goal of backup.goals) {
-    db.prepare('INSERT INTO goals (id, name, target_minor, saved_minor, created_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?)').run(goal.id, goal.name, goal.targetMinor, goal.savedMinor, goal.createdAt, goal.deletedAt ?? null);
-  }
-  for (const tx of backup.goalTransactions) {
-    db.prepare('INSERT INTO goal_transactions (id, goal_id, kind, amount_minor, occurred_at, note, created_at, goal_name_snapshot, operation_type) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(tx.id, tx.goalId, tx.kind, tx.amountMinor, tx.occurredAt, tx.note ?? null, tx.occurredAt, tx.goalNameSnapshot ?? null, tx.operationType ?? null);
-  }
-
-  const dbExpenseMinor = db.prepare('SELECT COALESCE(SUM(amount_minor), 0) AS n FROM expenses').get().n;
-  const dbIncomeMinor = db.prepare('SELECT COALESCE(SUM(amount_minor), 0) AS n FROM incomes').get().n;
-  const ledger = reconcileGoalBalances(backup.goals, backup.goalTransactions);
-  const savingsReservedMinor = Object.values(ledger).reduce((sum, value) => sum + Math.max(0, value), 0);
-
-  assert.equal(dbExpenseMinor, backup.expenses.reduce((sum, row) => sum + row.amountMinor, 0));
-  assert.equal(dbIncomeMinor, backup.incomes.reduce((sum, row) => sum + row.amountMinor, 0));
-  assert.equal(savingsReservedMinor, Object.values(ledger).reduce((sum, value) => sum + value, 0));
-  db.close();
-
-  const earliest = backup.expenses.concat(backup.incomes).concat(backup.goalTransactions).map((row) => Date.parse(row.occurredAt)).sort((a, b) => a - b);
-  assert.ok(Math.ceil((earliest.at(-1) - earliest[0]) / 86400000) >= 45);
-});
-
-test('presentation backup re-export preserves the same financial state', () => {
-  const backup = JSON.parse(fs.readFileSync(demoPath, 'utf8'));
-  const reexported = JSON.parse(generateBackupJSON(
-    backup.preferences,
-    backup.expenses,
-    backup.goals,
-    backup.budgets,
-    backup.zeroSpendDays,
-    backup.incomes,
-    backup.goalTransactions
-  ));
-
-  assert.deepEqual(reexported.preferences, backup.preferences);
-  assert.deepEqual(reexported.expenses, backup.expenses);
-  assert.deepEqual(reexported.incomes, backup.incomes);
-  assert.deepEqual(reexported.goals, backup.goals);
-  assert.deepEqual(reexported.goalTransactions, backup.goalTransactions);
-  assert.deepEqual(reexported.budgets, backup.budgets);
-  assert.deepEqual(reexported.zeroSpendDays, backup.zeroSpendDays);
 });

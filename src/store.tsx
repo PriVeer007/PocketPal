@@ -14,8 +14,8 @@ import {
   normalizeTransactionDescription,
   nextCycleStart,
   reconcileGoalBalances,
-  validateBackupPayload,
 } from '@/finance.mjs';
+import { parseRestoreBackupJSON, validateRestoreBackupData } from '@/restore-backup.mjs';
 import { detectBudgetAlertTransition } from '@/budget-alerts.mjs';
 import { getNotificationPermissionStatus, scheduleBudgetThresholdNotification } from '@/notifications';
 import { clearTutorialActions, setActiveTutorialStep, TUTORIAL_STEPS } from '@/tutorial-state-machine.mjs';
@@ -934,7 +934,7 @@ type Store = {
   logZeroSpendDay: (dateKey: string) => Promise<void>;
   removeZeroSpendDay: (dateKey: string) => Promise<void>;
   resetAllData: () => Promise<void>;
-  restoreBackup: (jsonString: string) => Promise<void>;
+  restoreBackup: (backup: string | Record<string, unknown>) => Promise<void>;
   budgetAlert: BudgetAlert | null;
   markBudgetAlertPresented: (eventId: string) => Promise<void>;
   dismissBudgetAlert: () => Promise<void>;
@@ -2178,14 +2178,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [db]);
 
   const restoreBackup = useCallback(
-    async (jsonString: string) => {
+    async (backup: string | Record<string, unknown>) => {
       if (tutorialMode) throw new Error('Backup restore is unavailable during tutorial demonstration.');
-      let data: unknown;
-      try {
-        data = JSON.parse(jsonString) as unknown;
-      } catch {
-        throw new Error('Invalid PocketPal backup file.');
-      }
+      const { data } = typeof backup === 'string'
+        ? parseRestoreBackupJSON(backup)
+        : validateRestoreBackupData(backup);
 
       const payload = data as {
         app?: string;
@@ -2199,7 +2196,6 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         budgets?: Record<string, number>;
         zeroSpendDays?: string[];
       };
-      validateBackupPayload(payload);
 
       const currentSnapshot = generateBackupJSON(
         preferences,
