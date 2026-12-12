@@ -2180,12 +2180,10 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   const restoreBackup = useCallback(
     async (jsonString: string) => {
       if (tutorialMode) throw new Error('Backup restore is unavailable during tutorial demonstration.');
-      restoreInProgressRef.current = true;
       let data: unknown;
       try {
         data = JSON.parse(jsonString) as unknown;
       } catch {
-        restoreInProgressRef.current = false;
         throw new Error('Invalid PocketPal backup file.');
       }
 
@@ -2404,6 +2402,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         });
       };
 
+      restoreInProgressRef.current = true;
       try {
         await applyPayload(payload);
         await refresh();

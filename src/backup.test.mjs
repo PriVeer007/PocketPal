@@ -4,12 +4,55 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  calculateBudgetSummary,
+  calculateCycleLedgerTotals,
+  calculateNoCycleSummary,
   generateBackupJSON,
+  generateExpensesCSV,
+  getBudgetModeState,
+  goalLedgerSummary,
   reconcileGoalBalances,
+  sumReservedSavingsMinor,
   validateBackupPayload,
 } from './finance.mjs';
 
 const demoPath = path.join(process.cwd(), 'demo-backups', 'presentation-demo-backup.json');
+
+function parseCsv(text) {
+  const rows = [];
+  let row = [];
+  let field = '';
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const character = text[index];
+    if (quoted) {
+      if (character === '"' && text[index + 1] === '"') {
+        field += '"';
+        index += 1;
+      } else if (character === '"') {
+        quoted = false;
+      } else {
+        field += character;
+      }
+    } else if (character === '"') {
+      quoted = true;
+    } else if (character === ',') {
+      row.push(field);
+      field = '';
+    } else if (character === '\r' && text[index + 1] === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+      index += 1;
+    } else {
+      field += character;
+    }
+  }
+  row.push(field);
+  rows.push(row);
+  return rows;
+}
 
 function createIsolatedDatabase() {
   const db = new DatabaseSync(':memory:');
@@ -27,18 +70,147 @@ function createIsolatedDatabase() {
       no_cycle_incomes_through_id INTEGER NOT NULL,
       no_cycle_goal_transactions_through_id INTEGER NOT NULL,
       monthly_effective_at TEXT,
+      monthly_rollover_minor INTEGER NOT NULL DEFAULT 0,
+      monthly_rollover_cycle_start TEXT,
       theme_mode TEXT NOT NULL,
       pacing_mode TEXT NOT NULL,
-      onboarded INTEGER NOT NULL
+      onboarded INTEGER NOT NULL,
+      budget_notifications_enabled INTEGER NOT NULL DEFAULT 1,
+      in_app_budget_alerts_enabled INTEGER NOT NULL DEFAULT 1,
+      daily_check_in_enabled INTEGER NOT NULL DEFAULT 0,
+      daily_check_in_hour INTEGER NOT NULL DEFAULT 20,
+      daily_check_in_minute INTEGER NOT NULL DEFAULT 0
     );
     CREATE TABLE expenses (id INTEGER PRIMARY KEY, amount_minor INTEGER NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL, occurred_at TEXT NOT NULL, reflection TEXT, note TEXT, created_at TEXT NOT NULL);
     CREATE TABLE incomes (id INTEGER PRIMARY KEY, amount_minor INTEGER NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL, occurred_at TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
     CREATE TABLE goals (id INTEGER PRIMARY KEY, name TEXT NOT NULL, target_minor INTEGER NOT NULL, saved_minor INTEGER NOT NULL, created_at TEXT NOT NULL, deleted_at TEXT);
-    CREATE TABLE goal_transactions (id INTEGER PRIMARY KEY, goal_id INTEGER NOT NULL, kind TEXT NOT NULL, amount_minor INTEGER NOT NULL, occurred_at TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL, goal_name_snapshot TEXT, operation_type TEXT);
+    CREATE TABLE goal_transactions (id INTEGER PRIMARY KEY, goal_id INTEGER NOT NULL REFERENCES goals(id) ON DELETE CASCADE, kind TEXT NOT NULL, amount_minor INTEGER NOT NULL, occurred_at TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL, goal_name_snapshot TEXT, operation_type TEXT);
     CREATE TABLE category_budgets (category TEXT PRIMARY KEY, amount_minor INTEGER NOT NULL);
     CREATE TABLE zero_spend_days (date_key TEXT PRIMARY KEY, created_at TEXT NOT NULL);
   `);
   return db;
+}
+
+function restoreIntoIsolatedDatabase(db, backup) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const p = backup.preferences;
+    db.prepare(`INSERT OR REPLACE INTO preferences (
+      id, name, currency, allowance_minor, cycle_start_day, budgeting_mode,
+      no_cycle_opening_balance_minor, no_cycle_expenses_through_id,
+      no_cycle_incomes_through_id, no_cycle_goal_transactions_through_id,
+      monthly_effective_at, monthly_rollover_minor, monthly_rollover_cycle_start,
+      theme_mode, pacing_mode, onboarded, budget_notifications_enabled,
+      in_app_budget_alerts_enabled, daily_check_in_enabled,
+      daily_check_in_hour, daily_check_in_minute
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      p.name, p.currency, p.allowanceMinor, p.cycleStartDay, p.budgetingMode,
+      p.noCycleOpeningBalanceMinor, p.noCycleExpensesThroughId,
+      p.noCycleIncomesThroughId, p.noCycleGoalTransactionsThroughId,
+      p.monthlyEffectiveAt, p.monthlyRolloverMinor ?? 0, p.monthlyRolloverCycleStart ?? null,
+      p.themeMode, p.pacingMode, Number(p.onboarded),
+      Number(p.budgetNotificationsEnabled ?? true), Number(p.inAppBudgetAlertsEnabled ?? true),
+      Number(p.dailyCheckInEnabled ?? false), p.dailyCheckInHour ?? 20, p.dailyCheckInMinute ?? 0
+    );
+    db.exec('DELETE FROM expenses; DELETE FROM incomes; DELETE FROM goals; DELETE FROM goal_transactions; DELETE FROM category_budgets; DELETE FROM zero_spend_days;');
+    for (const e of backup.expenses) {
+      db.prepare('INSERT INTO expenses VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        e.id, e.amountMinor, e.title, e.category, e.occurredAt, e.reflection ?? null, e.note ?? null, e.occurredAt
+      );
+    }
+    for (const income of backup.incomes ?? []) {
+      db.prepare('INSERT INTO incomes VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        income.id, income.amountMinor, income.title, income.source, income.occurredAt, income.note ?? null, income.occurredAt
+      );
+    }
+    for (const goal of backup.goals) {
+      db.prepare('INSERT INTO goals VALUES (?, ?, ?, ?, ?, ?)').run(
+        goal.id, goal.name, goal.targetMinor, goal.savedMinor, goal.createdAt, goal.deletedAt ?? null
+      );
+    }
+    for (const tx of backup.goalTransactions ?? []) {
+      db.prepare('INSERT INTO goal_transactions VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+        tx.id, tx.goalId, tx.kind, tx.amountMinor, tx.occurredAt, tx.note ?? null, tx.occurredAt,
+        tx.goalNameSnapshot ?? null, tx.operationType ?? null
+      );
+    }
+    for (const [category, amountMinor] of Object.entries(backup.budgets)) {
+      db.prepare('INSERT INTO category_budgets VALUES (?, ?)').run(category, amountMinor);
+    }
+    for (const dateKey of backup.zeroSpendDays ?? []) {
+      db.prepare('INSERT INTO zero_spend_days VALUES (?, ?)').run(dateKey, new Date().toISOString());
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
+
+function exportIsolatedDatabase(db) {
+  const row = db.prepare('SELECT * FROM preferences WHERE id=1').get();
+  const preferences = {
+    name: row.name,
+    currency: row.currency,
+    allowanceMinor: row.allowance_minor,
+    cycleStartDay: row.cycle_start_day,
+    budgetingMode: row.budgeting_mode,
+    noCycleOpeningBalanceMinor: row.no_cycle_opening_balance_minor,
+    noCycleExpensesThroughId: row.no_cycle_expenses_through_id,
+    noCycleIncomesThroughId: row.no_cycle_incomes_through_id,
+    noCycleGoalTransactionsThroughId: row.no_cycle_goal_transactions_through_id,
+    monthlyEffectiveAt: row.monthly_effective_at,
+    monthlyRolloverMinor: row.monthly_rollover_minor,
+    monthlyRolloverCycleStart: row.monthly_rollover_cycle_start,
+    themeMode: row.theme_mode,
+    pacingMode: row.pacing_mode,
+    onboarded: Boolean(row.onboarded),
+    budgetNotificationsEnabled: Boolean(row.budget_notifications_enabled),
+    inAppBudgetAlertsEnabled: Boolean(row.in_app_budget_alerts_enabled),
+    dailyCheckInEnabled: Boolean(row.daily_check_in_enabled),
+    dailyCheckInHour: row.daily_check_in_hour,
+    dailyCheckInMinute: row.daily_check_in_minute,
+  };
+  const expenses = db.prepare('SELECT id, amount_minor AS amountMinor, title, category, occurred_at AS occurredAt, reflection, note FROM expenses ORDER BY id').all();
+  const incomes = db.prepare('SELECT id, amount_minor AS amountMinor, title, source, occurred_at AS occurredAt, note FROM incomes ORDER BY id').all();
+  const goals = db.prepare('SELECT id, name, target_minor AS targetMinor, saved_minor AS savedMinor, created_at AS createdAt, deleted_at AS deletedAt FROM goals ORDER BY id').all();
+  const goalTransactions = db.prepare(`SELECT id, goal_id AS goalId, kind, amount_minor AS amountMinor,
+    occurred_at AS occurredAt, note, goal_name_snapshot AS goalNameSnapshot,
+    operation_type AS operationType FROM goal_transactions ORDER BY id`).all();
+  const budgets = Object.fromEntries(db.prepare('SELECT category, amount_minor FROM category_budgets').all().map((entry) => [entry.category, entry.amount_minor]));
+  const zeroSpendDays = db.prepare('SELECT date_key FROM zero_spend_days ORDER BY date_key').all().map(({ date_key }) => date_key);
+  return JSON.parse(generateBackupJSON(preferences, expenses, goals, budgets, zeroSpendDays, incomes, goalTransactions));
+}
+
+function financialSummary(backup) {
+  const start = new Date('2026-12-01T00:00:00.000Z');
+  const through = new Date('2026-12-20T23:59:59.999Z');
+  const totals = calculateCycleLedgerTotals({
+    cycleStartDate: start,
+    cycleEndDate: new Date('2027-01-01T00:00:00.000Z'),
+    expenses: backup.expenses,
+    incomes: backup.incomes,
+    goalTransactions: backup.goalTransactions,
+  });
+  const budget = calculateBudgetSummary({
+    allowanceMinor: backup.preferences.allowanceMinor,
+    rolloverMinor: backup.preferences.monthlyRolloverMinor,
+    incomes: backup.incomes,
+    cycleStartDate: start,
+    cycleThroughDate: through,
+    expenseMinor: totals.expenseMinor,
+    savingsActivityMinor: totals.savingsActivityMinor,
+  });
+  const noCycle = calculateNoCycleSummary({
+    openingBalanceMinor: backup.preferences.noCycleOpeningBalanceMinor,
+    expensesThroughId: backup.preferences.noCycleExpensesThroughId,
+    incomesThroughId: backup.preferences.noCycleIncomesThroughId,
+    goalTransactionsThroughId: backup.preferences.noCycleGoalTransactionsThroughId,
+    expenses: backup.expenses,
+    incomes: backup.incomes,
+    goalTransactions: backup.goalTransactions,
+  });
+  return { totals, budget, noCycle, savings: goalLedgerSummary(backup.goalTransactions) };
 }
 
 test('backup export round-trips financial records and IDs', () => {
@@ -87,6 +259,155 @@ test('backup validator rejects malformed records, duplicate IDs, and invalid zer
   assert.throws(() => validateBackupPayload({ app: 'PocketPal', incomes: [{ id: 1, amountMinor: 100, title: 'Allowance', source: 'Family transfer', occurredAt: '2026-11-01T10:00:00.000Z' }, { id: 1, amountMinor: 200, title: 'Top-up', source: 'Allowance', occurredAt: '2026-11-02T10:00:00.000Z' }] }), /Invalid PocketPal backup file/);
   assert.throws(() => validateBackupPayload({ app: 'PocketPal', zeroSpendDays: ['2026-02-30'] }), /Invalid PocketPal backup file/);
   assert.throws(() => validateBackupPayload({ app: 'PocketPal', zeroSpendDays: ['2026-11-01', '2026-11-01'] }), /Invalid PocketPal backup file/);
+  assert.throws(() => validateBackupPayload({ app: 'PocketPal', version: 1 }), /Invalid PocketPal backup file/);
+  assert.throws(() => validateBackupPayload({
+    app: 'PocketPal', version: 1, schemaVersion: 2, preferences: {}, expenses: [], goals: [], budgets: {},
+  }), /Invalid PocketPal backup file/);
+  assert.throws(() => validateBackupPayload({
+    app: 'PocketPal', version: 1, schemaVersion: 1, preferences: { dailyCheckInHour: 24 },
+    expenses: [], goals: [], budgets: {},
+  }), /Invalid PocketPal backup file/);
+  assert.throws(() => JSON.parse('{"app":"PocketPal",'), SyntaxError);
+  assert.throws(() => validateBackupPayload({
+    app: 'PocketPal', version: 1, preferences: {}, expenses: [], budgets: {},
+  }), /Invalid PocketPal backup file/);
+});
+
+test('all bundled version-one backups remain compatible', () => {
+  const backupDirectory = path.join(process.cwd(), 'demo-backups');
+  const backupFiles = fs.readdirSync(backupDirectory).filter((file) => file.endsWith('.json'));
+  assert.ok(backupFiles.length > 0);
+  for (const file of backupFiles) {
+    const backup = JSON.parse(fs.readFileSync(path.join(backupDirectory, file), 'utf8'));
+    assert.equal(validateBackupPayload(backup).version, 1, `${file} should remain supported`);
+  }
+});
+
+test('synthetic JSON backup restores in isolation with matching ledger totals and re-export state', () => {
+  const preferences = {
+    name: 'Integrity Test', currency: 'INR', allowanceMinor: 1200000, cycleStartDay: 1,
+    budgetingMode: 'monthly_cycle', noCycleOpeningBalanceMinor: 0,
+    noCycleExpensesThroughId: 0, noCycleIncomesThroughId: 0,
+    noCycleGoalTransactionsThroughId: 0, monthlyEffectiveAt: null,
+    monthlyRolloverMinor: 3779000, monthlyRolloverCycleStart: '2026-12-01',
+    themeMode: 'dark', pacingMode: 'adaptive', onboarded: true,
+    budgetNotificationsEnabled: true, inAppBudgetAlertsEnabled: false,
+    dailyCheckInEnabled: true, dailyCheckInHour: 19, dailyCheckInMinute: 25,
+  };
+  const expenses = [
+    { id: 101, amountMinor: 12550, title: 'Lunch, "special"', category: 'Food', occurredAt: '2026-12-05T12:30:00.000Z', reflection: 'Planned', note: 'With friends' },
+    { id: 102, amountMinor: 7500, title: 'Café 🫖', category: 'Social', occurredAt: '2026-12-12T08:15:00.000Z', reflection: null, note: 'दोपहर' },
+  ];
+  const incomes = [
+    { id: 201, amountMinor: 450000, title: 'Scholarship', source: 'Scholarship', occurredAt: '2026-12-03T09:00:00.000Z', note: null },
+    { id: 202, amountMinor: 125000, title: 'Weekend work', source: 'Part-time work', occurredAt: '2026-12-14T10:00:00.000Z', note: 'December shift' },
+  ];
+  const goals = [
+    { id: 301, name: 'Textbooks', targetMinor: 800000, savedMinor: 65000, createdAt: '2026-11-01T00:00:00.000Z', deletedAt: null },
+    { id: 302, name: 'Closed goal', targetMinor: 90000, savedMinor: 0, createdAt: '2026-10-01T00:00:00.000Z', deletedAt: '2026-12-10T12:00:00.000Z' },
+  ];
+  const goalTransactions = [
+    { id: 401, goalId: 301, kind: 'deposit', amountMinor: 80000, occurredAt: '2026-12-06T00:00:00.000Z', note: null, goalNameSnapshot: 'Textbooks', operationType: 'Added Savings' },
+    { id: 402, goalId: 301, kind: 'withdrawal', amountMinor: 15000, occurredAt: '2026-12-09T00:00:00.000Z', note: 'Returned item', goalNameSnapshot: 'Textbooks', operationType: 'Withdrawal' },
+    { id: 403, goalId: 302, kind: 'deposit', amountMinor: 90000, occurredAt: '2026-12-02T00:00:00.000Z', note: null, goalNameSnapshot: 'Closed goal', operationType: 'Added Savings' },
+    { id: 404, goalId: 302, kind: 'withdrawal', amountMinor: 90000, occurredAt: '2026-12-10T12:00:00.000Z', note: 'Withdrawn from deleted Closed goal', goalNameSnapshot: 'Closed goal', operationType: 'Deleted Goal Withdrawal' },
+  ];
+  const zeroSpendDays = ['2026-12-07', '2026-12-15', '2026-12-17'];
+  const budgets = { Food: 300000, Social: 100000 };
+  const original = JSON.parse(generateBackupJSON(
+    preferences, expenses, goals, budgets, zeroSpendDays, incomes, goalTransactions
+  ));
+  assert.equal(validateBackupPayload(original).expenseCount, 2);
+
+  const csv = generateExpensesCSV(expenses, preferences.currency);
+  assert.equal((csv.match(/(?:^|\r\n)\d+,/g) ?? []).length, expenses.length);
+  assert.match(csv, /"Lunch, ""special"""/);
+  assert.match(csv, /Café 🫖/);
+  assert.ok(!csv.includes('Scholarship'));
+  const csvRows = parseCsv(csv);
+  assert.deepEqual(csvRows[0], ['ID', 'Date', 'Title', 'Category', 'Amount', 'Currency', 'Reflection', 'Note']);
+  assert.deepEqual(
+    csvRows.slice(1).map((row) => ({
+      id: Number(row[0]),
+      occurredAt: row[1],
+      title: row[2],
+      category: row[3],
+      amountMinor: Math.round(Number(row[4]) * 100),
+      currency: row[5],
+      reflection: row[6] || null,
+      note: row[7] || null,
+    })),
+    expenses.map((expense) => ({ ...expense, currency: 'INR' }))
+  );
+
+  const originalSummary = financialSummary(original);
+  assert.equal(originalSummary.totals.incomeMinor, 575000);
+  assert.equal(originalSummary.totals.expenseMinor, 20050);
+  assert.equal(originalSummary.totals.savingsAllocatedMinor, 170000);
+  assert.equal(originalSummary.totals.savingsWithdrawnMinor, 105000);
+  assert.equal(originalSummary.totals.savingsActivityMinor, 65000);
+  assert.equal(originalSummary.budget.adjustedCycleBudgetMinor, 5554000);
+  assert.equal(originalSummary.budget.availableMinor, 5468950);
+  assert.equal(originalSummary.noCycle.availableMinor, 489950);
+
+  const db = createIsolatedDatabase();
+  restoreIntoIsolatedDatabase(db, original);
+  const restored = exportIsolatedDatabase(db);
+  const restoredSummary = financialSummary(restored);
+  for (const key of ['preferences', 'expenses', 'incomes', 'goals', 'goalTransactions', 'budgets', 'zeroSpendDays']) {
+    assert.deepEqual(restored[key], original[key], `restored ${key} should match the exported value`);
+  }
+  assert.deepEqual(restoredSummary, originalSummary);
+  const reexported = exportIsolatedDatabase(db);
+  for (const key of ['preferences', 'expenses', 'incomes', 'goals', 'goalTransactions', 'budgets', 'zeroSpendDays']) {
+    assert.deepEqual(reexported[key], original[key], `re-exported ${key} should preserve the financial state`);
+  }
+  assert.equal(getBudgetModeState(restored.preferences, new Date('2026-12-20')).activeMode, 'monthly_cycle');
+  assert.equal(sumReservedSavingsMinor(reconcileGoalBalances(restored.goals, restored.goalTransactions)), 65000);
+  db.close();
+});
+
+test('failed isolated restore rolls back prior records instead of leaving a partial import', () => {
+  const db = createIsolatedDatabase();
+  const preferences = {
+    name: 'Atomicity', currency: 'INR', allowanceMinor: 100000, cycleStartDay: 1,
+    budgetingMode: 'monthly_cycle', noCycleOpeningBalanceMinor: 0,
+    noCycleExpensesThroughId: 0, noCycleIncomesThroughId: 0,
+    noCycleGoalTransactionsThroughId: 0, monthlyEffectiveAt: null,
+    monthlyRolloverMinor: 0, monthlyRolloverCycleStart: null,
+    themeMode: 'system', pacingMode: 'adaptive', onboarded: true,
+  };
+  const initial = JSON.parse(generateBackupJSON(preferences, [
+    { id: 1, amountMinor: 100, title: 'Keep', category: 'Food', occurredAt: '2026-12-01T00:00:00.000Z', reflection: null, note: null },
+  ], [], {}, [], [], []));
+  restoreIntoIsolatedDatabase(db, initial);
+  const before = exportIsolatedDatabase(db);
+  const failedImport = JSON.parse(generateBackupJSON(preferences, [
+    { id: 2, amountMinor: 200, title: 'Partial', category: 'Food', occurredAt: '2026-12-02T00:00:00.000Z', reflection: null, note: null },
+    { id: 3, amountMinor: 300, title: 'Abort', category: 'Food', occurredAt: '2026-12-03T00:00:00.000Z', reflection: null, note: null },
+  ], [], {}, [], [], []));
+  db.exec(`CREATE TRIGGER fail_restore_insert BEFORE INSERT ON expenses
+    WHEN NEW.id=3 BEGIN SELECT RAISE(ABORT, 'intentional restore interruption'); END;`);
+  assert.throws(() => restoreIntoIsolatedDatabase(db, failedImport), /intentional restore interruption/);
+  db.exec('DROP TRIGGER fail_restore_insert');
+  assert.deepEqual(exportIsolatedDatabase(db).expenses, before.expenses);
+  assert.deepEqual(exportIsolatedDatabase(db).preferences, before.preferences);
+  db.close();
+});
+
+test('production restore validates before enabling its bypass and applies data transactionally', () => {
+  const storeSource = fs.readFileSync(path.join(process.cwd(), 'src', 'store.tsx'), 'utf8');
+  const restoreStart = storeSource.indexOf('const restoreBackup = useCallback');
+  const validationIndex = storeSource.indexOf('validateBackupPayload(payload)', restoreStart);
+  const bypassIndex = storeSource.indexOf('restoreInProgressRef.current = true;', restoreStart);
+  const applyStart = storeSource.indexOf('const applyPayload = async', restoreStart);
+  const transactionIndex = storeSource.indexOf('await db.withTransactionAsync(async () => {', applyStart);
+  const importIndex = storeSource.indexOf('await applyPayload(payload)', applyStart);
+
+  assert.ok(restoreStart >= 0);
+  assert.ok(validationIndex > restoreStart);
+  assert.ok(bypassIndex > validationIndex);
+  assert.ok(transactionIndex > applyStart && transactionIndex < importIndex);
 });
 
 test('presentation backup is importable and financially reconciles through an isolated database', () => {

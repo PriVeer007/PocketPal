@@ -1357,27 +1357,30 @@ export function monthCalendarData(expenses, year, month, referenceDate = new Dat
 export function generateExpensesCSV(expenses, currency = 'INR') {
   const digits = currencyDigits(currency);
   const header = ['ID', 'Date', 'Title', 'Category', 'Amount', 'Currency', 'Reflection', 'Note'];
+  const escapeText = (value) => {
+    const text = value == null ? '' : String(value);
+    const safeText = /^[\t\r\n]/.test(text) || /^[\s\u0000-\u001f]*[=+\-@]/.test(text)
+      ? `'${text}`
+      : text;
+    return `"${safeText.replace(/"/g, '""')}"`;
+  };
 
   const rows = expenses.map((exp) => {
     const formattedAmount = (exp.amountMinor / 10 ** digits).toFixed(digits);
-    const safeTitle = `"${(exp.title || '').replace(/"/g, '""')}"`;
-    const safeCategory = `"${(exp.category || '').replace(/"/g, '""')}"`;
-    const safeReflection = `"${(exp.reflection || '').replace(/"/g, '""')}"`;
-    const safeNote = `"${(exp.note || '').replace(/"/g, '""')}"`;
 
     return [
       exp.id,
       exp.occurredAt,
-      safeTitle,
-      safeCategory,
+      escapeText(exp.title),
+      escapeText(exp.category),
       formattedAmount,
-      currency,
-      safeReflection,
-      safeNote,
+      escapeText(currency),
+      escapeText(exp.reflection),
+      escapeText(exp.note),
     ].join(',');
   });
 
-  return [header.join(','), ...rows].join('\n');
+  return [header.join(','), ...rows].join('\r\n');
 }
 
 /**
@@ -1431,41 +1434,75 @@ export function validateBackupPayload(data) {
   }
 
   const version = Number(getValueOrDefault(data.version, getValueOrDefault(data.schemaVersion, 1)));
-  if (!Number.isInteger(version) || version !== 1) {
+  if (
+    !Number.isInteger(version) ||
+    version !== 1 ||
+    (data.version !== undefined && data.schemaVersion !== undefined &&
+      Number(data.version) !== Number(data.schemaVersion)) ||
+    (data.exportedAt !== undefined &&
+      (typeof data.exportedAt !== 'string' || Number.isNaN(Date.parse(data.exportedAt))))
+  ) {
     throw new Error('Invalid PocketPal backup file.');
   }
 
-  if (data.preferences !== undefined && (typeof data.preferences !== 'object' || data.preferences === null)) {
+  if (
+    typeof data.preferences !== 'object' ||
+    data.preferences === null ||
+    Array.isArray(data.preferences) ||
+    !Array.isArray(data.expenses) ||
+    !Array.isArray(data.goals) ||
+    typeof data.budgets !== 'object' ||
+    data.budgets === null ||
+    Array.isArray(data.budgets)
+  ) {
     throw new Error('Invalid PocketPal backup file.');
   }
-  if (data.preferences !== undefined) {
-    const { preferences } = data;
-    if (
-      (preferences.budgetingMode !== undefined &&
-        preferences.budgetingMode !== 'monthly_cycle' &&
-        preferences.budgetingMode !== 'no_cycle') ||
-      (preferences.noCycleOpeningBalanceMinor !== undefined &&
-        !Number.isSafeInteger(preferences.noCycleOpeningBalanceMinor)) ||
-      ['noCycleExpensesThroughId', 'noCycleIncomesThroughId', 'noCycleGoalTransactionsThroughId'].some(
-        (key) =>
-          preferences[key] !== undefined &&
-          (!Number.isSafeInteger(preferences[key]) || preferences[key] < 0)
-      ) ||
-      (preferences.monthlyEffectiveAt !== undefined &&
-        preferences.monthlyEffectiveAt !== null &&
-        (typeof preferences.monthlyEffectiveAt !== 'string' ||
-          Number.isNaN(Date.parse(preferences.monthlyEffectiveAt)))) ||
-      (preferences.monthlyRolloverMinor !== undefined &&
-        !Number.isSafeInteger(preferences.monthlyRolloverMinor)) ||
-      (preferences.monthlyRolloverCycleStart !== undefined &&
-        preferences.monthlyRolloverCycleStart !== null &&
-        (typeof preferences.monthlyRolloverCycleStart !== 'string' ||
-          Number.isNaN(Date.parse(preferences.monthlyRolloverCycleStart))))
-    ) {
-      throw new Error('Invalid PocketPal backup file.');
-    }
-  }
-  if (data.expenses !== undefined && !Array.isArray(data.expenses)) {
+  const { preferences } = data;
+  const preferenceStringFields = ['name', 'currency'];
+  if (
+    preferenceStringFields.some((key) => preferences[key] !== undefined && typeof preferences[key] !== 'string') ||
+    (preferences.currency !== undefined &&
+      !['INR', 'USD', 'EUR', 'GBP', 'CAD', 'AUD'].includes(preferences.currency)) ||
+    (preferences.allowanceMinor !== undefined &&
+      (!Number.isSafeInteger(preferences.allowanceMinor) || preferences.allowanceMinor < 0)) ||
+    (preferences.cycleStartDay !== undefined &&
+      (!Number.isInteger(preferences.cycleStartDay) || preferences.cycleStartDay < 1 || preferences.cycleStartDay > 28)) ||
+    (preferences.budgetingMode !== undefined &&
+      preferences.budgetingMode !== 'monthly_cycle' &&
+      preferences.budgetingMode !== 'no_cycle') ||
+    (preferences.noCycleOpeningBalanceMinor !== undefined &&
+      !Number.isSafeInteger(preferences.noCycleOpeningBalanceMinor)) ||
+    ['noCycleExpensesThroughId', 'noCycleIncomesThroughId', 'noCycleGoalTransactionsThroughId'].some(
+      (key) =>
+        preferences[key] !== undefined &&
+        (!Number.isSafeInteger(preferences[key]) || preferences[key] < 0)
+    ) ||
+    (preferences.monthlyEffectiveAt !== undefined &&
+      preferences.monthlyEffectiveAt !== null &&
+      (typeof preferences.monthlyEffectiveAt !== 'string' ||
+        Number.isNaN(Date.parse(preferences.monthlyEffectiveAt)))) ||
+    (preferences.monthlyRolloverMinor !== undefined &&
+      !Number.isSafeInteger(preferences.monthlyRolloverMinor)) ||
+    (preferences.monthlyRolloverCycleStart !== undefined &&
+      preferences.monthlyRolloverCycleStart !== null &&
+      (typeof preferences.monthlyRolloverCycleStart !== 'string' ||
+        Number.isNaN(Date.parse(preferences.monthlyRolloverCycleStart)))) ||
+    (preferences.themeMode !== undefined &&
+      !['system', 'light', 'dark'].includes(preferences.themeMode)) ||
+    (preferences.pacingMode !== undefined &&
+      !['adaptive', 'fixed'].includes(preferences.pacingMode)) ||
+    ['budgetNotificationsEnabled', 'inAppBudgetAlertsEnabled', 'dailyCheckInEnabled'].some(
+      (key) => preferences[key] !== undefined && typeof preferences[key] !== 'boolean'
+    ) ||
+    (preferences.onboarded !== undefined &&
+      typeof preferences.onboarded !== 'boolean' &&
+      preferences.onboarded !== 0 &&
+      preferences.onboarded !== 1) ||
+    (preferences.dailyCheckInHour !== undefined &&
+      (!Number.isInteger(preferences.dailyCheckInHour) || preferences.dailyCheckInHour < 0 || preferences.dailyCheckInHour > 23)) ||
+    (preferences.dailyCheckInMinute !== undefined &&
+      (!Number.isInteger(preferences.dailyCheckInMinute) || preferences.dailyCheckInMinute < 0 || preferences.dailyCheckInMinute > 59))
+  ) {
     throw new Error('Invalid PocketPal backup file.');
   }
   const expenseIds = new Set();
@@ -1478,6 +1515,7 @@ export function validateBackupPayload(data) {
       expenseIds.has(expense.id) ||
       !Number.isSafeInteger(expense.amountMinor) ||
       expense.amountMinor <= 0 ||
+      (expense.title !== undefined && typeof expense.title !== 'string') ||
       !['Food', 'Transport', 'Study', 'Social', 'Shopping', 'Other'].includes(expense.category) ||
       typeof expense.occurredAt !== 'string' ||
       Number.isNaN(Date.parse(expense.occurredAt)) ||
@@ -1503,6 +1541,8 @@ export function validateBackupPayload(data) {
       incomeIds.has(income.id) ||
       !Number.isSafeInteger(income.amountMinor) ||
       income.amountMinor <= 0 ||
+      (income.title !== undefined && typeof income.title !== 'string') ||
+      (income.source !== undefined && typeof income.source !== 'string') ||
       typeof income.occurredAt !== 'string' ||
       Number.isNaN(Date.parse(income.occurredAt)) ||
       (income.note !== undefined && income.note !== null && typeof income.note !== 'string')
@@ -1510,9 +1550,6 @@ export function validateBackupPayload(data) {
       throw new Error('Invalid PocketPal backup file.');
     }
     incomeIds.add(income.id);
-  }
-  if (data.goals !== undefined && !Array.isArray(data.goals)) {
-    throw new Error('Invalid PocketPal backup file.');
   }
   if (data.goalTransactions !== undefined && data.goals === undefined) {
     throw new Error('Invalid PocketPal backup file.');
