@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import {
   AppScaffold,
   AppText,
@@ -108,8 +109,9 @@ const CATEGORIES_FOR_DASHBOARD = ['Food', 'Transport', 'Study', 'Social', 'Shopp
 
 export default function Dashboard() {
   const p = usePalette();
-  const { preferences, expenses, incomes, goalRecords, goalTransactions, budgets, zeroSpendDays } = useFinance();
+  const { preferences, expenses, incomes, goalRecords, goalTransactions, budgets, zeroSpendDays, tutorialMode } = useFinance();
   const [now, setNow] = useState(() => new Date());
+  const [budgetBreakdownExpanded, setBudgetBreakdownExpanded] = useState(false);
   useEffect(() => {
     const nextDay = new Date();
     nextDay.setHours(24, 0, 0, 0);
@@ -197,8 +199,6 @@ export default function Dashboard() {
     ]
   );
   const remaining = isNoCycleView ? noCycleSummary.availableMinor : budgetSummary.availableMinor;
-  const hasIncomeTopUp = budgetSummary.incomeTopUpMinor > 0;
-  const updatedColor = onDark ? '#74D69E' : '#59CA89';
   const daysElapsed = useMemo(
     () => elapsedCycleDays(start, now),
     [now, start]
@@ -297,33 +297,6 @@ export default function Dashboard() {
                   {daysLeft} {daysLeft === 1 ? 'day' : 'days'} left
                 </AppText>
               </View>
-
-              {budgetSummary.savingsReservedMinor > 0 ? (
-                <AppText variant="caption" color={heroSub} tabular>
-                  {formatMoney(budgetSummary.savingsReservedMinor, preferences.currency)} reserved for savings
-                </AppText>
-              ) : null}
-
-              {hasIncomeTopUp ? (
-                <>
-                  <View style={styles.heroDivider} />
-                  <View style={styles.budgetBreakdown}>
-                    <AppText
-                      variant="caption"
-                      color={heroSub}
-                      style={styles.budgetBreakdownLabel}
-                    >
-                      Base {formatMoney(budgetSummary.allowanceMinor, preferences.currency)} + Extra{' '}
-                      {formatMoney(budgetSummary.incomeTopUpMinor, preferences.currency)}
-                    </AppText>
-                    <View style={[styles.updatedBadge, { borderColor: updatedColor }]}>
-                      <AppText variant="captionMedium" color={updatedColor}>
-                        Updated
-                      </AppText>
-                    </View>
-                  </View>
-                </>
-              ) : null}
             </>
           ) : (
             <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: heroSub, paddingTop: Spacing.eight, gap: Spacing.four }}>
@@ -362,38 +335,113 @@ export default function Dashboard() {
         </Surface>
         </SpotlightTarget>
 
-        {!isNoCycleView ? (
-          <Surface
+        {!isNoCycleView && !tutorialMode ? (
+          <Animated.View
+            layout={LinearTransition.duration(220)}
             style={[
-              styles.rolloverCard,
+              styles.budgetBreakdownCard,
               { backgroundColor: p.backgroundElement, borderColor: p.border },
             ]}
           >
-            <AppText variant="captionMedium" weight="700" color={p.textSecondary}>
-              Monthly + Previous Rollover
-            </AppText>
-            <View style={[ui.row, { justifyContent: 'space-between' }]}>
-              <AppText variant="caption" color={p.textSecondary}>Monthly Allowance</AppText>
-              <AppText variant="captionMedium" color={p.text} tabular>
-                {formatMoney(budgetSummary.allowanceMinor, preferences.currency)}
+            <Pressable
+              onPress={() => setBudgetBreakdownExpanded((expanded) => !expanded)}
+              accessibilityRole="button"
+              accessibilityLabel="Budget breakdown"
+              accessibilityHint={budgetBreakdownExpanded ? 'Collapse budget breakdown' : 'Expand budget breakdown'}
+              accessibilityState={{ expanded: budgetBreakdownExpanded }}
+              style={styles.budgetBreakdownHeader}
+            >
+              <AppText variant="bodyMedium" weight="600" color={p.text}>
+                Budget breakdown
               </AppText>
-            </View>
-            <View style={[ui.row, { justifyContent: 'space-between' }]}>
-              <AppText variant="caption" color={p.textSecondary}>Previous Rollover</AppText>
-              <AppText variant="captionMedium" color={p.text} tabular>
-                {formatSignedMoney(budgetSummary.rolloverMinor, preferences.currency)}
-              </AppText>
-            </View>
-            <View style={[styles.rolloverTotal, { borderTopColor: p.border }]}>
-              <AppText variant="captionMedium" color={p.textSecondary}>Opening Funds</AppText>
-              <AppText variant="captionMedium" weight="700" color={p.text} tabular>
-                {formatSignedMoney(
-                  budgetSummary.allowanceMinor + budgetSummary.rolloverMinor,
-                  preferences.currency
-                )}
-              </AppText>
-            </View>
-          </Surface>
+              <SymbolView
+                name={{
+                  ios: budgetBreakdownExpanded ? 'chevron.up' : 'chevron.down',
+                  android: budgetBreakdownExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down',
+                  web: budgetBreakdownExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down',
+                }}
+                size={16}
+                tintColor={p.textSecondary}
+              />
+            </Pressable>
+            {budgetBreakdownExpanded ? (
+              <Animated.View
+                entering={FadeIn.duration(180)}
+                exiting={FadeOut.duration(140)}
+                style={styles.budgetBreakdownContent}
+              >
+                <View style={styles.budgetFundGroup}>
+                  <AppText variant="caption" color={p.textSecondary}>
+                    Fund additions
+                  </AppText>
+                  <View style={styles.budgetFundRow}>
+                    <AppText variant="caption" color={p.textSecondary}>Monthly Allowance</AppText>
+                    <AppText variant="captionMedium" color={p.text} tabular>
+                      {formatMoney(budgetSummary.allowanceMinor, preferences.currency)}
+                    </AppText>
+                  </View>
+                  <View style={styles.budgetFundRow}>
+                    <View style={styles.budgetFundLabel}>
+                      {budgetSummary.rolloverMinor > 0 ? (
+                        <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={12} tintColor={p.accent} />
+                      ) : null}
+                      <AppText
+                        variant="caption"
+                        color={budgetSummary.rolloverMinor > 0 ? p.accent : p.textSecondary}
+                      >
+                        Previous Rollover
+                      </AppText>
+                    </View>
+                    <AppText
+                      variant="captionMedium"
+                      color={budgetSummary.rolloverMinor > 0 ? p.accent : p.text}
+                      tabular
+                    >
+                      {budgetSummary.rolloverMinor > 0
+                        ? `+ ${formatMoney(budgetSummary.rolloverMinor, preferences.currency)}`
+                        : formatSignedMoney(budgetSummary.rolloverMinor, preferences.currency)}
+                    </AppText>
+                  </View>
+                  <View style={styles.budgetFundRow}>
+                    <View style={styles.budgetFundLabel}>
+                      {budgetSummary.incomeTopUpMinor > 0 ? (
+                        <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={12} tintColor={p.accent} />
+                      ) : null}
+                      <AppText
+                        variant="caption"
+                        color={budgetSummary.incomeTopUpMinor > 0 ? p.accent : p.textSecondary}
+                      >
+                        Extra Income
+                      </AppText>
+                    </View>
+                    <AppText
+                      variant="captionMedium"
+                      color={budgetSummary.incomeTopUpMinor > 0 ? p.accent : p.text}
+                      tabular
+                    >
+                      {budgetSummary.incomeTopUpMinor > 0
+                        ? `+ ${formatMoney(budgetSummary.incomeTopUpMinor, preferences.currency)}`
+                        : formatMoney(budgetSummary.incomeTopUpMinor, preferences.currency)}
+                    </AppText>
+                  </View>
+                </View>
+                <View style={[styles.openingFundsRow, { borderTopColor: p.border }]}>
+                  <AppText variant="bodyMedium" weight="600" color={p.text}>
+                    Opening Funds
+                  </AppText>
+                  <AppText variant="bodyMedium" weight="700" color={p.text} tabular>
+                    {formatSignedMoney(budgetSummary.adjustedCycleBudgetMinor, preferences.currency)}
+                  </AppText>
+                </View>
+                <View style={styles.budgetFundRow}>
+                  <AppText variant="caption" color={p.textSecondary}>Reserved for Savings</AppText>
+                  <AppText variant="captionMedium" color={p.text} tabular>
+                    {formatMoney(budgetSummary.savingsReservedMinor, preferences.currency)}
+                  </AppText>
+                </View>
+              </Animated.View>
+            ) : null}
+          </Animated.View>
         ) : null}
 
         {scheduledMonthlyDate ? (
@@ -577,40 +625,43 @@ const styles = StyleSheet.create({
     borderRadius: 18,
     gap: Spacing.sixteen,
   },
-  rolloverCard: {
+  budgetBreakdownCard: {
     paddingHorizontal: Spacing.sixteen,
-    paddingVertical: Spacing.twelve,
+    paddingVertical: Spacing.four,
     borderRadius: 14,
     borderWidth: StyleSheet.hairlineWidth,
+  },
+  budgetBreakdownHeader: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  budgetBreakdownContent: {
+    gap: Spacing.twelve,
+    paddingBottom: Spacing.twelve,
+  },
+  budgetFundGroup: {
     gap: Spacing.eight,
   },
-  rolloverTotal: {
+  budgetFundRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.eight,
+  },
+  budgetFundLabel: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.four,
+  },
+  openingFundsRow: {
     borderTopWidth: StyleSheet.hairlineWidth,
-    paddingTop: Spacing.eight,
+    paddingTop: Spacing.twelve,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-  },
-  heroDivider: {
-    height: StyleSheet.hairlineWidth,
-    backgroundColor: 'rgba(255,255,255,0.22)',
-  },
-  budgetBreakdown: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    flexWrap: 'wrap',
     gap: Spacing.eight,
-  },
-  budgetBreakdownLabel: {
-    flexShrink: 1,
-  },
-  updatedBadge: {
-    borderWidth: 1,
-    borderRadius: 20,
-    paddingHorizontal: Spacing.eight,
-    paddingVertical: Spacing.two,
-    flexShrink: 0,
   },
   metricRow: {
     flexDirection: 'row',
