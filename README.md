@@ -195,7 +195,7 @@ eas.json                  EAS build profiles
 
 ## Contributors and credits
 
-The in-app About screen credits **Team PocketPal**, with **Raj Tivari** for frontend and **Prithvi Veeresh** for backend.
+Credits **Team PocketPal**, with **Raj Tivari** for frontend and **Prithvi Veeresh** for backend.
 
 ## Limitations and future scope
 
