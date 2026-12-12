@@ -4,6 +4,7 @@ import { SymbolView } from 'expo-symbols';
 import type { SymbolViewProps } from 'expo-symbols';
 import React, { useMemo, useState } from 'react';
 import { Alert, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
 import {
   AppScaffold,
   AppText,
@@ -16,11 +17,12 @@ import {
   usePalette,
   SpotlightTarget,
 } from '@/components/app-ui';
-import { buildActivityRecords, describeActivityRecord, formatMoney, localDateKey } from '@/finance.mjs';
+import { buildActivityRecords, describeActivityRecord, formatMoney, incomeSourceFilterOptions, localDateKey } from '@/finance.mjs';
 import type { ActivityRecord } from '@/finance.mjs';
 import { CATEGORIES, Category, Expense, useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { Spacing } from '@/constants/theme';
+import { MotionEntrance } from '@/components/motion';
 
 function formatDayHeader(isoString: string) {
   const date = new Date(isoString);
@@ -44,7 +46,19 @@ export default function ActivityScreen() {
   const { preferences, expenses, incomes, goalRecords, goalTransactions, removeExpense, removeIncome, tutorialMode } = useFinance();
   const [filter, setFilter] = useState<Category | 'All'>('All');
   const [typeFilter, setTypeFilter] = useState<'all' | 'expense' | 'income' | 'savings' | 'savingsAdditions' | 'savingsWithdrawals'>('all');
+  const [incomeSourceFilter, setIncomeSourceFilter] = useState<string>('All');
+  const [expenseSubcategoriesExpanded, setExpenseSubcategoriesExpanded] = useState(true);
+  const [incomeSubcategoriesExpanded, setIncomeSubcategoriesExpanded] = useState(true);
   const [query, setQuery] = useState('');
+
+  const incomeSourceOptions = useMemo(
+    () => incomeSourceFilterOptions(incomes),
+    [incomes]
+  );
+  const effectiveIncomeSourceFilter =
+    incomeSourceFilter === 'All' || incomeSourceOptions.includes(incomeSourceFilter)
+      ? incomeSourceFilter
+      : 'All';
 
   const records = useMemo(
     () => buildActivityRecords({ expenses, incomes, goals: goalRecords, goalTransactions }),
@@ -62,6 +76,9 @@ export default function ActivityScreen() {
         (typeFilter === 'savingsAdditions' && item.type === 'savingsAllocation') ||
         (typeFilter === 'savingsWithdrawals' && (item.type === 'savingsWithdrawal' || item.type === 'goalClosure'));
       const matchCat = filter === 'All' || (item.type === 'expense' && item.category === filter);
+      const matchIncomeSource =
+        effectiveIncomeSourceFilter === 'All' ||
+        (item.type === 'income' && item.description === effectiveIncomeSourceFilter);
       const matchQuery =
         !q ||
         item.title.toLowerCase().includes(q) ||
@@ -70,9 +87,9 @@ export default function ActivityScreen() {
         (item.goalName ?? '').toLowerCase().includes(q) ||
         item.type.toLowerCase().includes(q) ||
         (item.note ?? '').toLowerCase().includes(q);
-      return matchType && matchCat && matchQuery;
+      return matchType && matchCat && matchIncomeSource && matchQuery;
     });
-  }, [records, filter, typeFilter, query]);
+  }, [records, filter, typeFilter, effectiveIncomeSourceFilter, query]);
 
   const grouped = useMemo(() => {
     return filtered.reduce<Record<string, ActivityRecord[]>>((acc, item) => {
@@ -133,6 +150,7 @@ export default function ActivityScreen() {
     <AppScaffold showFloatingAdd={false}>
       <Screen tutorialScrollRoute="/activity" eyebrow="Your Records" title="Activity">
         {/* Search Bar */}
+        <MotionEntrance delay={0} disableAnimation={tutorialMode}>
         <SpotlightTarget targetId="activity-list">
         <View style={[ui.row, { gap: Spacing.eight }]}>
           <View
@@ -164,6 +182,7 @@ export default function ActivityScreen() {
                 setQuery('');
                 setFilter('All');
                 setTypeFilter('all');
+                setIncomeSourceFilter('All');
               }}
               accessibilityRole="button"
               accessibilityLabel="Clear Search And Category Filter"
@@ -177,7 +196,9 @@ export default function ActivityScreen() {
           ) : null}
         </View>
         </SpotlightTarget>
+        </MotionEntrance>
 
+        <MotionEntrance delay={120} disableAnimation={tutorialMode}>
         <SpotlightTarget targetId="activity-filter">
         <View style={ui.wrapRow}>
           {([
@@ -195,6 +216,7 @@ export default function ActivityScreen() {
                 onPress={() => {
                   setTypeFilter(option.id);
                   if (option.id !== 'all' && option.id !== 'expense') setFilter('All');
+                  if (option.id !== 'income') setIncomeSourceFilter('All');
                   if (tutorialMode && option.id === 'expense') markTutorialAction('use-activity-filter');
                 }}
                 accessibilityRole="button"
@@ -209,32 +231,95 @@ export default function ActivityScreen() {
           })}
         </View>
         </SpotlightTarget>
+        </MotionEntrance>
 
         {/* Expense category filters */}
         {typeFilter === 'all' || typeFilter === 'expense' ? (
-          <View style={ui.wrapRow}>
-            {(['All', ...CATEGORIES] as const).map((cat) => {
-              const active = filter === cat;
-              return (
-                <Pressable
-                  key={cat}
-                  onPress={() => setFilter(cat)}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: active }}
-                  style={[
-                    ui.chip,
-                    {
-                      backgroundColor: active ? p.accent : p.backgroundSelected,
-                    },
-                  ]}
-                >
-                  <AppText variant="captionMedium" color={active ? onAccent : p.text}>
-                    {cat}
-                  </AppText>
-                </Pressable>
-              );
-            })}
-          </View>
+          <Animated.View layout={LinearTransition.duration(450)}>
+            <Pressable
+              onPress={() => setExpenseSubcategoriesExpanded((expanded) => !expanded)}
+              accessibilityRole="button"
+              accessibilityLabel="Expense subcategories"
+              accessibilityState={{ expanded: expenseSubcategoriesExpanded }}
+              style={styles.subcategoryHeader}
+            >
+              <AppText variant="captionMedium" color={p.textSecondary}>Expense categories</AppText>
+              <SymbolView
+                name={{ ios: expenseSubcategoriesExpanded ? 'chevron.up' : 'chevron.down', android: expenseSubcategoriesExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down', web: expenseSubcategoriesExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down' }}
+                size={16}
+                tintColor={p.textSecondary}
+              />
+            </Pressable>
+            {expenseSubcategoriesExpanded ? (
+              <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={ui.wrapRow}>
+                {(['All', ...CATEGORIES] as const).map((cat) => {
+                  const active = filter === cat;
+                  return (
+                    <Pressable
+                      key={cat}
+                      onPress={() => setFilter(cat)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[
+                        ui.chip,
+                        {
+                          backgroundColor: active ? p.accent : p.backgroundSelected,
+                        },
+                      ]}
+                    >
+                      <AppText variant="captionMedium" color={active ? onAccent : p.text}>
+                        {cat}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </Animated.View>
+            ) : null}
+          </Animated.View>
+        ) : null}
+
+        {typeFilter === 'income' ? (
+          <Animated.View layout={LinearTransition.duration(450)}>
+            <Pressable
+              onPress={() => setIncomeSubcategoriesExpanded((expanded) => !expanded)}
+              accessibilityRole="button"
+              accessibilityLabel="Income subcategories"
+              accessibilityState={{ expanded: incomeSubcategoriesExpanded }}
+              style={styles.subcategoryHeader}
+            >
+              <AppText variant="captionMedium" color={p.textSecondary}>Income sources</AppText>
+              <SymbolView
+                name={{ ios: incomeSubcategoriesExpanded ? 'chevron.up' : 'chevron.down', android: incomeSubcategoriesExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down', web: incomeSubcategoriesExpanded ? 'keyboard_arrow_up' : 'keyboard_arrow_down' }}
+                size={16}
+                tintColor={p.textSecondary}
+              />
+            </Pressable>
+            {incomeSubcategoriesExpanded ? (
+              <Animated.View entering={FadeIn.duration(220)} exiting={FadeOut.duration(180)} style={ui.wrapRow}>
+                {(['All', ...incomeSourceOptions] as const).map((source) => {
+                  const active = effectiveIncomeSourceFilter === source;
+                  return (
+                    <Pressable
+                      key={source}
+                      onPress={() => setIncomeSourceFilter(source)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                      style={[
+                        ui.chip,
+                        {
+                          backgroundColor: active ? p.accent : p.backgroundSelected,
+                        },
+                      ]}
+                    >
+                      <AppText variant="captionMedium" color={active ? onAccent : p.text}>
+                        {source === 'Part-time work' ? 'Part-Time Work' : source}
+                      </AppText>
+                    </Pressable>
+                  );
+                })}
+              </Animated.View>
+            ) : null}
+          </Animated.View>
         ) : null}
 
         {/* Results Count & Summary */}
@@ -248,6 +333,11 @@ export default function ActivityScreen() {
         </View>
 
         {/* Grouped Activity List */}
+        <MotionEntrance
+          delay={240}
+          disableAnimation={tutorialMode}
+          style={{ gap: Spacing.sixteen }}
+        >
         {sortedDays.length ? (
           sortedDays.map((dayKey) => {
             const dayItems = grouped[dayKey];
@@ -386,12 +476,19 @@ export default function ActivityScreen() {
             }
           />
         )}
+        </MotionEntrance>
       </Screen>
     </AppScaffold>
   );
 }
 
 const styles = StyleSheet.create({
+  subcategoryHeader: {
+    minHeight: 36,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
   searchBar: {
     flex: 1,
     minWidth: 0,

@@ -247,6 +247,25 @@ export function budgetThresholdCrossing(previousAvailableMinor, availableMinor, 
 
 export const CYCLE_BUDGET_TOP_UP_SOURCE = 'Allowance';
 
+export const CANONICAL_INCOME_SOURCES = Object.freeze([
+  CYCLE_BUDGET_TOP_UP_SOURCE,
+  'Scholarship',
+  'Part-time work',
+  'Freelance',
+  'Other',
+]);
+
+export function incomeSourceFilterOptions(incomes = []) {
+  const customSources = Array.isArray(incomes)
+    ? [...new Set(incomes
+        .map((income) => typeof income?.source === 'string' ? income.source.trim() : '')
+        .filter(Boolean))]
+    : [];
+  return [...CANONICAL_INCOME_SOURCES, ...customSources.filter(
+    (source) => !CANONICAL_INCOME_SOURCES.includes(source)
+  )];
+}
+
 function sumCycleIncomeTopUps(incomes, cycleStartDate, cycleThroughDate) {
   if (!Array.isArray(incomes) || incomes.length === 0) return 0;
 

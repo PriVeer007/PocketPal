@@ -37,6 +37,7 @@ import {
 import { useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
+import { MotionEntrance } from '@/components/motion';
 
 type InsightTab = 'overview' | 'behaviour' | 'trends';
 type Granularity = 'daily' | 'weekly' | 'monthly';
@@ -178,6 +179,7 @@ export default function InsightsScreen() {
     <AppScaffold showFloatingAdd={false}>
       <Screen tutorialScrollRoute="/insights" eyebrow="Patterns & Habits" title="Insights">
         {/* Main Section Navigation: Overview | Behaviour | Trends */}
+        <MotionEntrance delay={0} disableAnimation={tutorialMode}>
         <SpotlightTarget targetId="insights-tabs">
         <View style={styles.topTabsContainer}>
           {(
@@ -213,8 +215,10 @@ export default function InsightsScreen() {
           })}
         </View>
         </SpotlightTarget>
+        </MotionEntrance>
 
         {/* Date Range Selector */}
+        <MotionEntrance delay={120} disableAnimation={tutorialMode}>
         <SpotlightTarget targetId="insights-period">
         <View style={styles.rangeSelector}>
           {(
@@ -254,9 +258,14 @@ export default function InsightsScreen() {
           })}
         </View>
         </SpotlightTarget>
+        </MotionEntrance>
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === 'overview' ? (
+          <MotionEntrance
+            disableAnimation={tutorialMode}
+            style={{ gap: Spacing.sixteen }}
+          >
           <>
             {/* Card 1: Your Spending Style */}
             <Surface style={{ gap: Spacing.eight }}>
@@ -436,7 +445,11 @@ export default function InsightsScreen() {
               {distributionView === 'spending' && breakdown.length > 0 ? (
                 <View style={[ui.row, { gap: Spacing.sixteen, alignItems: 'center' }]}>
                   {/* Circular Total Indicator (Donut style) */}
-                  <CategoryDonut segments={breakdown} size={110}>
+                  <CategoryDonut
+                    key={breakdown.map((item) => `${item.category}:${item.percentage}`).join('|')}
+                    segments={breakdown}
+                    size={110}
+                  >
                     <AppText variant="captionMedium" weight="700" tabular size={13}>
                       {formatMoney(totalSpent, preferences.currency)}
                     </AppText>
@@ -490,7 +503,11 @@ export default function InsightsScreen() {
                       : [];
                   return segments.length > 0 ? (
                     <View style={[ui.row, { gap: Spacing.sixteen, alignItems: 'center' }]}>
-                      <CategoryDonut segments={segments} size={110}>
+                      <CategoryDonut
+                        key={segments.map((segment) => `${segment.category}:${segment.percentage}`).join('|')}
+                        segments={segments}
+                        size={110}
+                      >
                         <AppText variant="captionMedium" weight="700" tabular size={13}>
                           {formatMoney(distributionTotalMinor, preferences.currency)}
                         </AppText>
@@ -564,10 +581,15 @@ export default function InsightsScreen() {
               <CategoryBreakdownList breakdown={breakdown} currency={preferences.currency} />
             </View>
           </>
+          </MotionEntrance>
         ) : null}
 
         {/* TAB 2: BEHAVIOUR */}
         {activeTab === 'behaviour' ? (
+          <MotionEntrance
+            disableAnimation={tutorialMode}
+            style={{ gap: Spacing.sixteen }}
+          >
           <>
             <Surface style={{ gap: Spacing.twelve }}>
               <AppText variant="headline">Mindful Vs. Impulse Spending</AppText>
@@ -621,10 +643,15 @@ export default function InsightsScreen() {
               </Surface>
             </View>
           </>
+          </MotionEntrance>
         ) : null}
 
         {/* TAB 3: TRENDS */}
         {activeTab === 'trends' ? (
+          <MotionEntrance
+            disableAnimation={tutorialMode}
+            style={{ gap: Spacing.sixteen }}
+          >
           <>
             {/* Spending Trend with Daily / Weekly / Monthly Switch */}
             <View style={{ gap: Spacing.twelve }}>
@@ -650,6 +677,7 @@ export default function InsightsScreen() {
               <ExpenseCalendarHeatmap expenses={expenses} currency={preferences.currency} />
             </View>
           </>
+          </MotionEntrance>
         ) : null}
       </Screen>
     </AppScaffold>

@@ -244,8 +244,8 @@ function RootNavigator() {
         screenOptions={{
           headerShown: false,
           contentStyle: { backgroundColor: palette.background },
-          animation: 'slide_from_right',
-          animationDuration: 220,
+          animation: 'fade',
+          animationDuration: 520,
           gestureEnabled: true,
           fullScreenGestureEnabled: true,
         }}
@@ -267,7 +267,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
         <Stack.Screen
@@ -276,7 +276,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
         <Stack.Screen
@@ -285,7 +285,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
         <Stack.Screen
@@ -294,7 +294,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
         <Stack.Screen
@@ -303,7 +303,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
         <Stack.Screen
@@ -311,7 +311,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
         <Stack.Screen
@@ -320,7 +320,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
         <Stack.Screen
@@ -328,7 +328,7 @@ function RootNavigator() {
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',
-            animationDuration: 220,
+            animationDuration: 420,
           }}
         />
       </Stack>

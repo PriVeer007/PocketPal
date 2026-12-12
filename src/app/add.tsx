@@ -26,6 +26,7 @@ import { CYCLE_BUDGET_TOP_UP_SOURCE, localDateKey, toMinorUnits, validateExpense
 import { CATEGORIES, Category, Reflection, useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { Spacing } from '@/constants/theme';
+import { hapticFinancialSuccess } from '@/components/motion';
 
 const reflections: readonly Reflection[] = ['Planned', 'Spontaneous', 'Needed', 'Just wanted it'] as const;
 
@@ -82,6 +83,7 @@ export default function AddExpenseScreen() {
           occurredAt: incomeDate.toISOString(),
           note: note.trim().slice(0, 160) || null,
         });
+        if (!tutorialMode) void hapticFinancialSuccess('transaction');
         if (tutorialMode) markTutorialAction('submit-demo-income');
         router.back();
       } catch {
@@ -150,6 +152,7 @@ export default function AddExpenseScreen() {
         reflection,
         note: note.trim().slice(0, 160) || null,
       });
+      if (!tutorialMode) void hapticFinancialSuccess('transaction');
       if (tutorialMode) markTutorialAction('submit-demo-expense');
       router.back();
     } catch {

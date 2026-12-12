@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { SymbolView } from 'expo-symbols';
 import Animated, { FadeIn, FadeOut, LinearTransition } from 'react-native-reanimated';
@@ -40,6 +40,7 @@ import {
 import type { ActivityRecord } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
+import { hapticFinancialSuccess, MoneyBurst, Motion, MotionEntrance } from '@/components/motion';
 
 function formatSignedMoney(minor: number, currency: string) {
   return minor < 0
@@ -112,6 +113,8 @@ export default function Dashboard() {
   const { preferences, expenses, incomes, goalRecords, goalTransactions, budgets, zeroSpendDays, tutorialMode } = useFinance();
   const [now, setNow] = useState(() => new Date());
   const [budgetBreakdownExpanded, setBudgetBreakdownExpanded] = useState(false);
+  const [moneyEffect, setMoneyEffect] = useState<'incoming' | 'outgoing' | null>(null);
+  const previousRemainingRef = useRef<number | null>(null);
   useEffect(() => {
     const nextDay = new Date();
     nextDay.setHours(24, 0, 0, 0);
@@ -199,6 +202,16 @@ export default function Dashboard() {
     ]
   );
   const remaining = isNoCycleView ? noCycleSummary.availableMinor : budgetSummary.availableMinor;
+  useEffect(() => {
+    if (tutorialMode) return;
+    const previous = previousRemainingRef.current;
+    previousRemainingRef.current = remaining;
+    if (previous === null || previous === remaining) return;
+    setMoneyEffect(remaining > previous ? 'incoming' : 'outgoing');
+    void hapticFinancialSuccess('transaction');
+    const timeout = setTimeout(() => setMoneyEffect(null), 900);
+    return () => clearTimeout(timeout);
+  }, [remaining, tutorialMode]);
   const daysElapsed = useMemo(
     () => elapsedCycleDays(start, now),
     [now, start]
@@ -262,6 +275,9 @@ export default function Dashboard() {
         }
       >
         {/* Main Balance Hero Card */}
+        <MotionEntrance delay={0} disableAnimation={tutorialMode}>
+        <View style={{ position: 'relative' }}>
+        {moneyEffect ? <MoneyBurst kind={moneyEffect} /> : null}
         <SpotlightTarget targetId="dashboard-balance">
         <Surface style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }]}>
           <View style={[ui.row, { justifyContent: 'space-between' }]}>
@@ -334,10 +350,13 @@ export default function Dashboard() {
           )}
         </Surface>
         </SpotlightTarget>
+        </View>
+        </MotionEntrance>
 
         {!isNoCycleView && !tutorialMode ? (
+          <MotionEntrance delay={120} disableAnimation={tutorialMode}>
           <Animated.View
-            layout={LinearTransition.duration(220)}
+            layout={LinearTransition.duration(Motion.durations.collapsible)}
             style={[
               styles.budgetBreakdownCard,
               { backgroundColor: p.backgroundElement, borderColor: p.border },
@@ -366,8 +385,8 @@ export default function Dashboard() {
             </Pressable>
             {budgetBreakdownExpanded ? (
               <Animated.View
-                entering={FadeIn.duration(180)}
-                exiting={FadeOut.duration(140)}
+                entering={FadeIn.duration(Motion.durations.collapsible)}
+                exiting={FadeOut.duration(Motion.durations.small)}
                 style={styles.budgetBreakdownContent}
               >
                 <View style={styles.budgetFundGroup}>
@@ -442,6 +461,7 @@ export default function Dashboard() {
               </Animated.View>
             ) : null}
           </Animated.View>
+          </MotionEntrance>
         ) : null}
 
         {scheduledMonthlyDate ? (
@@ -458,6 +478,7 @@ export default function Dashboard() {
         ) : null}
 
         {/* Pace & Room Metrics */}
+        <MotionEntrance delay={240} disableAnimation={tutorialMode}>
         <View style={styles.metricRow}>
           <SpotlightTarget targetId="dashboard-room" style={styles.metricCard}>
           <Surface
@@ -493,11 +514,15 @@ export default function Dashboard() {
             </AppText>
           </Surface>
         </View>
+        </MotionEntrance>
 
         {/* Daily Logging Streak */}
-        <StreakCard expenses={expenses} />
+        <MotionEntrance delay={360} disableAnimation={tutorialMode}>
+          <StreakCard expenses={expenses} />
+        </MotionEntrance>
 
         {/* Spending Trend Graph */}
+        <MotionEntrance delay={480} disableAnimation={tutorialMode}>
         <View style={{ gap: Spacing.twelve }}>
           <SectionTitle
             title="Spending Trend"
@@ -513,6 +538,7 @@ export default function Dashboard() {
             onGranularityChange={setGranularity}
           />
         </View>
+        </MotionEntrance>
 
         {/* Category Guardrails */}
         <View style={{ gap: Spacing.twelve }}>

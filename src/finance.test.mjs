@@ -23,6 +23,7 @@ import {
   formatMoney,
   generateBackupJSON,
   generateExpensesCSV,
+  incomeSourceFilterOptions,
   getBudgetModeState,
   isNoCycleBudgetActive,
   goalLedgerSummary,
@@ -558,6 +559,23 @@ test('builds the cycle budget from base allowance and all eligible in-cycle inco
   assert.equal(summary.incomeTopUpMinor, 18000);
   assert.equal(summary.adjustedCycleBudgetMinor, 28000);
   assert.equal(summary.availableMinor, 28000);
+});
+
+test('activity income subcategory options preserve canonical and custom sources', () => {
+  const options = incomeSourceFilterOptions([
+    { source: 'Scholarship' },
+    { source: 'Part-time work' },
+    { source: 'Family transfer' },
+    { source: 'Family transfer' },
+  ]);
+  assert.deepEqual(options, [
+    'Allowance',
+    'Scholarship',
+    'Part-time work',
+    'Freelance',
+    'Other',
+    'Family transfer',
+  ]);
 });
 
 test('includes every built-in and custom income source independently', () => {

@@ -5,6 +5,7 @@ import { ActionButton, AppText, Screen, SpotlightTarget, Surface, ui, usePalette
 import { toMinorUnits } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
+import { hapticFinancialSuccess } from '@/components/motion';
 
 export default function CreateGoalScreen() {
   const p = usePalette();
@@ -31,6 +32,7 @@ export default function CreateGoalScreen() {
     setSaving(true);
     try {
       await saveGoal(trimmed.slice(0, 50), target);
+      if (!tutorialMode) void hapticFinancialSuccess('goal');
       if (tutorialMode) markTutorialAction('submit-demo-goal');
       router.back();
     } catch {
