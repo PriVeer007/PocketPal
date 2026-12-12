@@ -45,7 +45,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/finance.test.mjs src/backup.test.mjs src/budget-mode-confirmation.test.mjs src/tutorial-state.test.mjs src/tutorial-demo.test.mjs src/tutorial-architecture.test.mjs"
+    "test": "node --test src/finance.test.mjs src/backup.test.mjs src/budget-mode-confirmation.test.mjs src/daily-check-in.test.mjs src/rollover-sandbox.test.mjs src/tutorial-state.test.mjs src/tutorial-demo.test.mjs src/tutorial-architecture.test.mjs"
   },
   "private": true
 }

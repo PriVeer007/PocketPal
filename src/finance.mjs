@@ -67,6 +67,120 @@ export function nextCycleStart(value, cycleStartDay = 1) {
   return new Date(start.getFullYear(), start.getMonth() + 1, cycleStartDay, 0, 0, 0, 0);
 }
 
+export function calculateCycleLedgerTotals({
+  cycleStartDate,
+  cycleEndDate,
+  expenses = [],
+  incomes = [],
+  goalTransactions = [],
+}) {
+  const start = localDateKey(cycleStartDate);
+  const end = localDateKey(cycleEndDate);
+  const sum = (transactions, amountFor) => {
+    const seenIds = new Set();
+    return transactions.reduce((total, transaction) => {
+      if (!transaction) return total;
+      const date = localDateKey(transaction.occurredAt);
+      if (date < start || date >= end) return total;
+      if (Number.isSafeInteger(transaction.id)) {
+        if (seenIds.has(transaction.id)) return total;
+        seenIds.add(transaction.id);
+      }
+      return total + amountFor(transaction);
+    }, 0);
+  };
+  const expenseMinor = sum(expenses, (expense) => Math.max(0, Number(expense.amountMinor) || 0));
+  const incomeMinor = sum(incomes, (income) => Math.max(0, Number(income.amountMinor) || 0));
+  const savingsAllocatedMinor = sum(
+    goalTransactions,
+    (transaction) => transaction.kind === 'deposit'
+      ? Math.max(0, Number(transaction.amountMinor) || 0)
+      : 0
+  );
+  const savingsWithdrawnMinor = sum(
+    goalTransactions,
+    (transaction) => transaction.kind === 'withdrawal'
+      ? Math.max(0, Number(transaction.amountMinor) || 0)
+      : 0
+  );
+
+  return {
+    expenseMinor,
+    incomeMinor,
+    savingsAllocatedMinor,
+    savingsWithdrawnMinor,
+    savingsActivityMinor: savingsAllocatedMinor - savingsWithdrawnMinor,
+  };
+}
+
+export function calculateRolloverForAvailableBalance({
+  availableMinor,
+  allowanceMinor = 0,
+  cycleTotals,
+  allowanceAlreadyIncluded = true,
+}) {
+  const allowance = allowanceAlreadyIncluded
+    ? Math.max(0, Number(allowanceMinor) || 0)
+    : 0;
+  return (
+    Number(availableMinor) -
+    allowance -
+    (Number(cycleTotals?.incomeMinor) || 0) +
+    (Number(cycleTotals?.expenseMinor) || 0) +
+    (Number(cycleTotals?.savingsActivityMinor) || 0)
+  );
+}
+
+export function advanceMonthlyRollover({
+  rolloverMinor = 0,
+  cycleStartDate,
+  targetCycleStartDate,
+  cycleStartDay = 1,
+  allowanceMinor = 0,
+  expenses = [],
+  incomes = [],
+  goalTransactions = [],
+}) {
+  if (!cycleStartDate) throw new RangeError('A current cycle start is required');
+  const day = Number(cycleStartDay);
+  const target = cycleStart(targetCycleStartDate, day);
+  let start = cycleStart(cycleStartDate, day);
+  if (start > target) throw new RangeError('Target cycle start precedes the stored cycle start');
+
+  let rollover = Number(rolloverMinor) || 0;
+  const safeAllowance = Math.max(0, Number(allowanceMinor) || 0);
+  const transitions = [];
+  while (start < target) {
+    const end = nextCycleStart(start, day);
+    const totals = calculateCycleLedgerTotals({
+      cycleStartDate: start,
+      cycleEndDate: end,
+      expenses,
+      incomes,
+      goalTransactions,
+    });
+    const closingMinor =
+      rollover +
+      safeAllowance +
+      totals.incomeMinor -
+      totals.expenseMinor -
+      totals.savingsActivityMinor;
+    transitions.push({
+      cycleStart: localDateKey(start),
+      cycleEnd: localDateKey(end),
+      closingMinor,
+    });
+    rollover = closingMinor;
+    start = end;
+  }
+
+  return {
+    rolloverMinor: rollover,
+    cycleStartDate: localDateKey(start),
+    transitions,
+  };
+}
+
 export function getBudgetModeState(preferences, now = new Date()) {
   if (preferences.budgetingMode === 'no_cycle') {
     return { activeMode: 'no_cycle', scheduledMode: null, effectiveAt: null };
@@ -154,25 +268,31 @@ function sumCycleIncomeTopUps(incomes, cycleStartDate, cycleThroughDate) {
 
 export function calculateBudgetSummary({
   allowanceMinor = 0,
+  rolloverMinor = 0,
   incomes = [],
   cycleStartDate,
   cycleThroughDate,
   expenseMinor = 0,
   savingsReservedMinor = 0,
+  savingsActivityMinor,
   totalCycleDays = 1,
   daysLeft = 1,
   pacingMode = 'adaptive',
   zeroSpendDays = [],
 }) {
   const safeAllowance = Math.max(0, Number(allowanceMinor) || 0);
+  const safeRollover = Number(rolloverMinor) || 0;
   const incomeTopUpMinor = sumCycleIncomeTopUps(incomes, cycleStartDate, cycleThroughDate);
   const safeExpense = Math.max(0, Number(expenseMinor) || 0);
-  const safeSavingsReserved = Math.max(0, Number(savingsReservedMinor) || 0);
+  const netSavingsActivity = savingsActivityMinor === undefined
+    ? Math.max(0, Number(savingsReservedMinor) || 0)
+    : Number(savingsActivityMinor) || 0;
+  const safeSavingsReserved = Math.max(0, netSavingsActivity);
   const safeTotalCycleDays = Math.max(1, Number(totalCycleDays) || 1);
   const safeDaysLeft = Math.max(1, Number(daysLeft) || 1);
   const zeroSpendCount = Array.isArray(zeroSpendDays) ? zeroSpendDays.length : 0;
-  const adjustedCycleBudgetMinor = safeAllowance + incomeTopUpMinor;
-  const availableMinor = adjustedCycleBudgetMinor - safeExpense - safeSavingsReserved;
+  const adjustedCycleBudgetMinor = safeAllowance + safeRollover + incomeTopUpMinor;
+  const availableMinor = adjustedCycleBudgetMinor - safeExpense - netSavingsActivity;
 
   const dailyRoomMinor =
     pacingMode === 'fixed'
@@ -181,12 +301,17 @@ export function calculateBudgetSummary({
 
   return {
     allowanceMinor: safeAllowance,
+    rolloverMinor: safeRollover,
     incomeTopUpMinor,
     adjustedCycleBudgetMinor,
     expenseMinor: safeExpense,
     savingsReservedMinor: safeSavingsReserved,
-    availableMinor: Math.max(0, availableMinor),
-    remainingMinor: Math.max(0, availableMinor),
+    availableMinor: savingsActivityMinor === undefined && safeRollover === 0
+      ? Math.max(0, availableMinor)
+      : availableMinor,
+    remainingMinor: savingsActivityMinor === undefined && safeRollover === 0
+      ? Math.max(0, availableMinor)
+      : availableMinor,
     dailyRoomMinor,
     zeroSpendDays: zeroSpendCount,
     mode: pacingMode,
@@ -721,6 +846,34 @@ export function buildActivityRecords({
   });
 }
 
+export function describeActivityRecord(record) {
+  const isExpense = record.type === 'expense';
+  const isIncome = record.type === 'income';
+  const goalLabel = record.goalName ? `Goal · ${record.goalName}` : 'Savings goal';
+  const incomeSource = record.description === 'Part-time work' ? 'Part-Time Work' : record.description;
+  const title = isExpense || isIncome
+    ? record.title
+    : record.type === 'savingsAllocation'
+    ? 'Added Savings'
+    : record.type === 'goalClosure'
+    ? 'Deleted Goal Refund'
+    : 'Withdrawal';
+  const subtitle = isExpense
+    ? `${record.category ?? 'Expense'}${record.reflection ? ` · ${record.reflection.toLowerCase()}` : ''}`
+    : isIncome
+    ? `Income${incomeSource ? ` · ${incomeSource}` : ''}`
+    : goalLabel;
+  const isGeneratedClosureNote =
+    record.type === 'goalClosure' &&
+    (record.note?.startsWith('Withdrawn from deleted ') || record.note?.startsWith('Goal closed:'));
+
+  return {
+    title,
+    subtitle,
+    note: isGeneratedClosureNote ? null : record.note,
+  };
+}
+
 export const SPENDING_PROFILE_EVIDENCE = Object.freeze({
   minimumTransactions: 5,
   minimumDistinctDays: 3,
@@ -1204,27 +1357,30 @@ export function monthCalendarData(expenses, year, month, referenceDate = new Dat
 export function generateExpensesCSV(expenses, currency = 'INR') {
   const digits = currencyDigits(currency);
   const header = ['ID', 'Date', 'Title', 'Category', 'Amount', 'Currency', 'Reflection', 'Note'];
+  const escapeText = (value) => {
+    const text = value == null ? '' : String(value);
+    const safeText = /^[\t\r\n]/.test(text) || /^[\s\u0000-\u001f]*[=+\-@]/.test(text)
+      ? `'${text}`
+      : text;
+    return `"${safeText.replace(/"/g, '""')}"`;
+  };
 
   const rows = expenses.map((exp) => {
     const formattedAmount = (exp.amountMinor / 10 ** digits).toFixed(digits);
-    const safeTitle = `"${(exp.title || '').replace(/"/g, '""')}"`;
-    const safeCategory = `"${(exp.category || '').replace(/"/g, '""')}"`;
-    const safeReflection = `"${(exp.reflection || '').replace(/"/g, '""')}"`;
-    const safeNote = `"${(exp.note || '').replace(/"/g, '""')}"`;
 
     return [
       exp.id,
       exp.occurredAt,
-      safeTitle,
-      safeCategory,
+      escapeText(exp.title),
+      escapeText(exp.category),
       formattedAmount,
-      currency,
-      safeReflection,
-      safeNote,
+      escapeText(currency),
+      escapeText(exp.reflection),
+      escapeText(exp.note),
     ].join(',');
   });
 
-  return [header.join(','), ...rows].join('\n');
+  return [header.join(','), ...rows].join('\r\n');
 }
 
 /**
@@ -1278,35 +1434,75 @@ export function validateBackupPayload(data) {
   }
 
   const version = Number(getValueOrDefault(data.version, getValueOrDefault(data.schemaVersion, 1)));
-  if (!Number.isInteger(version) || version !== 1) {
+  if (
+    !Number.isInteger(version) ||
+    version !== 1 ||
+    (data.version !== undefined && data.schemaVersion !== undefined &&
+      Number(data.version) !== Number(data.schemaVersion)) ||
+    (data.exportedAt !== undefined &&
+      (typeof data.exportedAt !== 'string' || Number.isNaN(Date.parse(data.exportedAt))))
+  ) {
     throw new Error('Invalid PocketPal backup file.');
   }
 
-  if (data.preferences !== undefined && (typeof data.preferences !== 'object' || data.preferences === null)) {
+  if (
+    typeof data.preferences !== 'object' ||
+    data.preferences === null ||
+    Array.isArray(data.preferences) ||
+    !Array.isArray(data.expenses) ||
+    !Array.isArray(data.goals) ||
+    typeof data.budgets !== 'object' ||
+    data.budgets === null ||
+    Array.isArray(data.budgets)
+  ) {
     throw new Error('Invalid PocketPal backup file.');
   }
-  if (data.preferences !== undefined) {
-    const { preferences } = data;
-    if (
-      (preferences.budgetingMode !== undefined &&
-        preferences.budgetingMode !== 'monthly_cycle' &&
-        preferences.budgetingMode !== 'no_cycle') ||
-      (preferences.noCycleOpeningBalanceMinor !== undefined &&
-        !Number.isSafeInteger(preferences.noCycleOpeningBalanceMinor)) ||
-      ['noCycleExpensesThroughId', 'noCycleIncomesThroughId', 'noCycleGoalTransactionsThroughId'].some(
-        (key) =>
-          preferences[key] !== undefined &&
-          (!Number.isSafeInteger(preferences[key]) || preferences[key] < 0)
-      ) ||
-      (preferences.monthlyEffectiveAt !== undefined &&
-        preferences.monthlyEffectiveAt !== null &&
-        (typeof preferences.monthlyEffectiveAt !== 'string' ||
-          Number.isNaN(Date.parse(preferences.monthlyEffectiveAt))))
-    ) {
-      throw new Error('Invalid PocketPal backup file.');
-    }
-  }
-  if (data.expenses !== undefined && !Array.isArray(data.expenses)) {
+  const { preferences } = data;
+  const preferenceStringFields = ['name', 'currency'];
+  if (
+    preferenceStringFields.some((key) => preferences[key] !== undefined && typeof preferences[key] !== 'string') ||
+    (preferences.currency !== undefined &&
+      !['INR', 'USD', 'EUR', 'GBP', 'CAD', 'AUD'].includes(preferences.currency)) ||
+    (preferences.allowanceMinor !== undefined &&
+      (!Number.isSafeInteger(preferences.allowanceMinor) || preferences.allowanceMinor < 0)) ||
+    (preferences.cycleStartDay !== undefined &&
+      (!Number.isInteger(preferences.cycleStartDay) || preferences.cycleStartDay < 1 || preferences.cycleStartDay > 28)) ||
+    (preferences.budgetingMode !== undefined &&
+      preferences.budgetingMode !== 'monthly_cycle' &&
+      preferences.budgetingMode !== 'no_cycle') ||
+    (preferences.noCycleOpeningBalanceMinor !== undefined &&
+      !Number.isSafeInteger(preferences.noCycleOpeningBalanceMinor)) ||
+    ['noCycleExpensesThroughId', 'noCycleIncomesThroughId', 'noCycleGoalTransactionsThroughId'].some(
+      (key) =>
+        preferences[key] !== undefined &&
+        (!Number.isSafeInteger(preferences[key]) || preferences[key] < 0)
+    ) ||
+    (preferences.monthlyEffectiveAt !== undefined &&
+      preferences.monthlyEffectiveAt !== null &&
+      (typeof preferences.monthlyEffectiveAt !== 'string' ||
+        Number.isNaN(Date.parse(preferences.monthlyEffectiveAt)))) ||
+    (preferences.monthlyRolloverMinor !== undefined &&
+      !Number.isSafeInteger(preferences.monthlyRolloverMinor)) ||
+    (preferences.monthlyRolloverCycleStart !== undefined &&
+      preferences.monthlyRolloverCycleStart !== null &&
+      (typeof preferences.monthlyRolloverCycleStart !== 'string' ||
+        Number.isNaN(Date.parse(preferences.monthlyRolloverCycleStart)))) ||
+    (preferences.themeMode !== undefined &&
+      !['system', 'light', 'dark'].includes(preferences.themeMode)) ||
+    (preferences.pacingMode !== undefined &&
+      !['adaptive', 'fixed'].includes(preferences.pacingMode)) ||
+    ['budgetNotificationsEnabled', 'inAppBudgetAlertsEnabled', 'dailyCheckInEnabled'].some(
+      (key) => preferences[key] !== undefined && typeof preferences[key] !== 'boolean'
+    ) ||
+    (preferences.onboarded !== undefined &&
+      typeof preferences.onboarded !== 'boolean' &&
+      preferences.onboarded !== 0 &&
+      preferences.onboarded !== 1) ||
+    (preferences.dailyCheckInHour !== undefined &&
+      (!Number.isInteger(preferences.dailyCheckInHour) || preferences.dailyCheckInHour < 0 || preferences.dailyCheckInHour > 23)) ||
+    (preferences.dailyCheckInMinute !== undefined &&
+      (!Number.isInteger(preferences.dailyCheckInMinute) || preferences.dailyCheckInMinute < 0 || preferences.dailyCheckInMinute > 59))
+  ) {
     throw new Error('Invalid PocketPal backup file.');
   }
   const expenseIds = new Set();
@@ -1319,6 +1515,7 @@ export function validateBackupPayload(data) {
       expenseIds.has(expense.id) ||
       !Number.isSafeInteger(expense.amountMinor) ||
       expense.amountMinor <= 0 ||
+      (expense.title !== undefined && typeof expense.title !== 'string') ||
       !['Food', 'Transport', 'Study', 'Social', 'Shopping', 'Other'].includes(expense.category) ||
       typeof expense.occurredAt !== 'string' ||
       Number.isNaN(Date.parse(expense.occurredAt)) ||
@@ -1344,6 +1541,8 @@ export function validateBackupPayload(data) {
       incomeIds.has(income.id) ||
       !Number.isSafeInteger(income.amountMinor) ||
       income.amountMinor <= 0 ||
+      (income.title !== undefined && typeof income.title !== 'string') ||
+      (income.source !== undefined && typeof income.source !== 'string') ||
       typeof income.occurredAt !== 'string' ||
       Number.isNaN(Date.parse(income.occurredAt)) ||
       (income.note !== undefined && income.note !== null && typeof income.note !== 'string')
@@ -1351,9 +1550,6 @@ export function validateBackupPayload(data) {
       throw new Error('Invalid PocketPal backup file.');
     }
     incomeIds.add(income.id);
-  }
-  if (data.goals !== undefined && !Array.isArray(data.goals)) {
-    throw new Error('Invalid PocketPal backup file.');
   }
   if (data.goalTransactions !== undefined && data.goals === undefined) {
     throw new Error('Invalid PocketPal backup file.');

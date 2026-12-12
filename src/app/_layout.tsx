@@ -2,7 +2,7 @@ import { DarkTheme, DefaultTheme, Redirect, router, Stack, ThemeProvider, useSeg
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
-import React, { Suspense, useEffect, useMemo, useRef } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { ActionButton, AppText, Screen, Surface, usePalette } from '@/components/app-ui';
@@ -70,6 +70,7 @@ function RootNavigator() {
     dismissBudgetAlert,
   } = useFinance();
   const segments = useSegments();
+  const [checkInDate, setCheckInDate] = useState(() => localDateKey(new Date()));
   const systemScheme = useColorScheme();
   const dark = preferences.themeMode === 'system' ? systemScheme === 'dark' : preferences.themeMode === 'dark';
   const palette = usePalette();
@@ -96,8 +97,18 @@ function RootNavigator() {
   }, []);
 
   useEffect(() => {
+    const tomorrow = new Date();
+    tomorrow.setHours(24, 0, 0, 0);
+    const timeout = setTimeout(
+      () => setCheckInDate(localDateKey(new Date())),
+      Math.max(1, tomorrow.getTime() - Date.now() + 100)
+    );
+    return () => clearTimeout(timeout);
+  }, [checkInDate]);
+
+  useEffect(() => {
     if (!ready || tutorialMode) return;
-    const today = localDateKey(new Date());
+    const today = checkInDate;
     const hasExpenseToday = expenses.some((expense) => localDateKey(expense.occurredAt) === today);
     const hasZeroSpendToday = zeroSpendDays.includes(today);
     void reconcileDailyCheckInNotification(
@@ -105,8 +116,10 @@ function RootNavigator() {
       preferences.dailyCheckInHour,
       preferences.dailyCheckInMinute,
       hasExpenseToday || hasZeroSpendToday
-    ).catch(() => undefined);
-  }, [ready, tutorialMode, preferences.dailyCheckInEnabled, preferences.dailyCheckInHour, preferences.dailyCheckInMinute, expenses, zeroSpendDays]);
+    ).catch((notificationError) => {
+      console.error('Daily check-in reminder could not be synchronized.', notificationError);
+    });
+  }, [ready, tutorialMode, checkInDate, preferences.dailyCheckInEnabled, preferences.dailyCheckInHour, preferences.dailyCheckInMinute, expenses, zeroSpendDays]);
 
   useEffect(() => {
     if (!ready || !preferences.onboarded) {

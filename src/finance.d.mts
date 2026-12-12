@@ -4,6 +4,53 @@ export function formatMoney(minor: number, currency?: string): string;
 export function localDateKey(value: string | Date | number): string;
 export function cycleStart(value: string | Date | number, cycleStartDay?: number): Date;
 export function nextCycleStart(value: string | Date | number, cycleStartDay?: number): Date;
+export function calculateCycleLedgerTotals(params: {
+  cycleStartDate: string | Date | number;
+  cycleEndDate: string | Date | number;
+  expenses?: Array<{ id?: number; amountMinor: number; occurredAt: string | Date | number }>;
+  incomes?: Array<{ id?: number; amountMinor: number; occurredAt: string | Date | number }>;
+  goalTransactions?: Array<{
+    id?: number;
+    kind: 'deposit' | 'withdrawal';
+    amountMinor: number;
+    occurredAt: string | Date | number;
+  }>;
+}): {
+  expenseMinor: number;
+  incomeMinor: number;
+  savingsAllocatedMinor: number;
+  savingsWithdrawnMinor: number;
+  savingsActivityMinor: number;
+};
+export function calculateRolloverForAvailableBalance(params: {
+  availableMinor: number;
+  allowanceMinor?: number;
+  cycleTotals: {
+    incomeMinor: number;
+    expenseMinor: number;
+    savingsActivityMinor: number;
+  };
+  allowanceAlreadyIncluded?: boolean;
+}): number;
+export function advanceMonthlyRollover(params: {
+  rolloverMinor?: number;
+  cycleStartDate: string | Date | number;
+  targetCycleStartDate: string | Date | number;
+  cycleStartDay?: number;
+  allowanceMinor?: number;
+  expenses?: Array<{ id?: number; amountMinor: number; occurredAt: string | Date | number }>;
+  incomes?: Array<{ id?: number; amountMinor: number; occurredAt: string | Date | number }>;
+  goalTransactions?: Array<{
+    id?: number;
+    kind: 'deposit' | 'withdrawal';
+    amountMinor: number;
+    occurredAt: string | Date | number;
+  }>;
+}): {
+  rolloverMinor: number;
+  cycleStartDate: string;
+  transitions: Array<{ cycleStart: string; cycleEnd: string; closingMinor: number }>;
+};
 export function getBudgetModeState(
   preferences: { budgetingMode: 'monthly_cycle' | 'no_cycle'; monthlyEffectiveAt?: string | null },
   now?: Date
@@ -28,17 +75,20 @@ export function budgetThresholdCrossing(
 export const CYCLE_BUDGET_TOP_UP_SOURCE: 'Allowance';
 export function calculateBudgetSummary(params: {
   allowanceMinor?: number;
+  rolloverMinor?: number;
   incomes?: Array<{ id?: number; amountMinor: number; source: string; occurredAt: string }>;
   cycleStartDate?: string | Date | number;
   cycleThroughDate?: string | Date | number;
   expenseMinor?: number;
   savingsReservedMinor?: number;
+  savingsActivityMinor?: number;
   totalCycleDays?: number;
   daysLeft?: number;
   pacingMode?: 'adaptive' | 'fixed';
   zeroSpendDays?: Array<string | { dateKey: string }>;
 }): {
   allowanceMinor: number;
+  rolloverMinor: number;
   incomeTopUpMinor: number;
   adjustedCycleBudgetMinor: number;
   expenseMinor: number;
@@ -142,6 +192,11 @@ export function buildActivityRecords(params?: {
   goals?: Array<{ id: number; name: string }>;
   goalTransactions?: Array<{ id: number; goalId?: number; goal_id?: number; kind: 'deposit' | 'withdrawal'; amountMinor: number; occurredAt: string; note: string | null; goalNameSnapshot?: string | null; goal_name_snapshot?: string | null; operationType?: 'Added Savings' | 'Withdrawal' | 'Deleted Goal Withdrawal' | null; operation_type?: 'Added Savings' | 'Withdrawal' | 'Deleted Goal Withdrawal' | null }>;
 }): ActivityRecord[];
+export function describeActivityRecord(record: ActivityRecord): {
+  title: string;
+  subtitle: string;
+  note?: string | null;
+};
 export function categoryColor(category: string): string;
 export type SpendingProfileStatus = 'no-data' | 'insufficient-data' | 'ready' | 'error';
 export type SpendingPersona = {

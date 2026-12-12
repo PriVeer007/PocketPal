@@ -19,6 +19,7 @@ import {
   currencyDigits,
   cycleStart,
   dailySpendTrend,
+  describeActivityRecord,
   formatMoney,
   generateBackupJSON,
   generateExpensesCSV,
@@ -1136,6 +1137,47 @@ test('summarizes savings ledger activity and includes it in backups', () => {
   assert.throws(() => validateBackupPayload({ app: 'Wrong' }), /Invalid PocketPal backup file/);
 });
 
+test('CSV export uses RFC 4180 record separators, preserves text, and neutralizes formulas', () => {
+  const csv = generateExpensesCSV([
+    {
+      id: 8,
+      occurredAt: '2026-11-10T12:00:00.000Z',
+      title: '=SUM(1,2)',
+      category: 'Food',
+      amountMinor: 12550,
+      reflection: 'Planned',
+      note: '  @HYPERLINK("https://example.invalid")\r\nदोपहर, "विशेष"',
+    },
+    {
+      id: 9,
+      occurredAt: '2026-11-11T12:00:00.000Z',
+      title: '\t=1+1',
+      category: 'Shopping',
+      amountMinor: 500,
+      reflection: null,
+      note: null,
+    },
+  ]);
+  assert.ok(csv.startsWith('ID,Date,Title,Category,Amount,Currency,Reflection,Note\r\n'));
+  assert.equal((csv.match(/(?:^|\r\n)\d+,/g) ?? []).length, 2);
+  assert.match(csv, /,"'=SUM\(1,2\)","Food",125\.50,"INR","Planned","'  @HYPERLINK\(""https:\/\/example\.invalid""\)\r\nदोपहर, ""विशेष"""/);
+  assert.ok(csv.endsWith('9,2026-11-11T12:00:00.000Z,"\'\t=1+1","Shopping",5.00,"INR","",""'));
+  assert.equal(csv.includes('Income'), false);
+  assert.equal(csv.includes('Savings'), false);
+  for (const formula of ['+1+1', '-1+1', '@SUM(1,2)', '\r=1+1', '\n=1+1']) {
+    const row = generateExpensesCSV([{
+      id: 1,
+      occurredAt: '2026-11-12T12:00:00.000Z',
+      title: formula,
+      category: 'Food',
+      amountMinor: 100,
+      reflection: null,
+      note: null,
+    }]);
+    assert.ok(row.includes(`,"'${formula.replace(/"/g, '""')}"`), `should neutralize ${JSON.stringify(formula)}`);
+  }
+});
+
 test('backup restoration preserves income, expenses, and net savings reservation in Monthly Cycle totals', () => {
   const preferences = {
     name: 'Student',
@@ -1245,7 +1287,7 @@ test('builds one shared activity history for expenses, income, savings, and goal
     goals: [{ id: 7, name: 'Books' }],
     goalTransactions: [
       { id: 1, goalId: 7, kind: 'deposit', amountMinor: 10000, occurredAt: '2026-11-03T10:00:00.000Z', note: null },
-      { id: 2, goalId: 7, kind: 'withdrawal', amountMinor: 5000, occurredAt: '2026-11-03T09:00:00.000Z', note: null },
+      { id: 2, goalId: 7, kind: 'withdrawal', amountMinor: 5000, occurredAt: '2026-11-03T09:00:00.000Z', note: 'Unexpected medical co-pay' },
       { id: 3, goalId: 7, kind: 'withdrawal', amountMinor: 5000, occurredAt: '2026-11-03T08:00:00.000Z', note: 'Goal closed: Books' },
     ],
   });
@@ -1256,6 +1298,24 @@ test('builds one shared activity history for expenses, income, savings, and goal
   assert.equal(records.find((record) => record.type === 'income').amountMinor, 50000);
   assert.equal(records.find((record) => record.type === 'savingsAllocation').goalName, 'Books');
   assert.equal(records.find((record) => record.type === 'goalClosure').type, 'goalClosure');
+  assert.equal(records.find((record) => record.type === 'savingsAllocation').amountMinor, 10000);
+  assert.equal(records.find((record) => record.type === 'savingsWithdrawal').amountMinor, 5000);
+  assert.equal(records.find((record) => record.type === 'goalClosure').note, 'Goal closed: Books');
+  assert.deepEqual(describeActivityRecord(records.find((record) => record.type === 'savingsAllocation')), {
+    title: 'Added Savings',
+    subtitle: 'Goal · Books',
+    note: null,
+  });
+  assert.deepEqual(describeActivityRecord(records.find((record) => record.type === 'savingsWithdrawal')), {
+    title: 'Withdrawal',
+    subtitle: 'Goal · Books',
+    note: 'Unexpected medical co-pay',
+  });
+  assert.deepEqual(describeActivityRecord(records.find((record) => record.type === 'goalClosure')), {
+    title: 'Deleted Goal Refund',
+    subtitle: 'Goal · Books',
+    note: null,
+  });
   assert.equal(dailySpendTrend([{ amountMinor: 2000, occurredAt: '2026-11-03T12:00:00.000Z' }], '2026-11-03', '2026-11-03')[0].amountMinor, 2000);
 });
 
@@ -1516,6 +1576,7 @@ test('computes weekly and monthly spend trends', () => {
 });
 
 test('rejects invalid savings backups and preserves ledger summary integrity', () => {
+  const envelope = { app: 'PocketPal', preferences: {}, expenses: [], goals: [], budgets: {} };
   const summary = goalLedgerSummary([
     { kind: 'deposit', amountMinor: 1200 },
     { kind: 'withdrawal', amountMinor: 300 },
@@ -1523,38 +1584,38 @@ test('rejects invalid savings backups and preserves ledger summary integrity', (
   ]);
   assert.equal(summary.netMinor, 950);
 
-  assert.throws(() => validateBackupPayload({ app: 'PocketPal', goalTransactions: 'bad' }), /Invalid PocketPal backup file/);
-  assert.throws(() => validateBackupPayload({ app: 'PocketPal', goalTransactions: [{ goalId: 1 }] }), /Invalid PocketPal backup file/);
-  assert.throws(() => validateBackupPayload({ app: 'PocketPal', goalTransactions: [{ goalId: 1, kind: 'deposit', amountMinor: 0 }] }), /Invalid PocketPal backup file/);
+  assert.throws(() => validateBackupPayload({ ...envelope, goalTransactions: 'bad' }), /Invalid PocketPal backup file/);
+  assert.throws(() => validateBackupPayload({ ...envelope, goalTransactions: [{ goalId: 1 }] }), /Invalid PocketPal backup file/);
+  assert.throws(() => validateBackupPayload({ ...envelope, goalTransactions: [{ goalId: 1, kind: 'deposit', amountMinor: 0 }] }), /Invalid PocketPal backup file/);
 
   const goal = { id: 1, name: 'Books', targetMinor: 10000, savedMinor: 1000 };
   const transaction = { id: 1, goalId: 1, kind: 'deposit', amountMinor: 1000, occurredAt: '2026-11-01T10:00:00.000Z' };
-  assert.doesNotThrow(() => validateBackupPayload({ app: 'PocketPal', goals: [goal], goalTransactions: [transaction] }));
-  assert.doesNotThrow(() => validateBackupPayload({ app: 'PocketPal', goals: [goal] }));
+  assert.doesNotThrow(() => validateBackupPayload({ ...envelope, goals: [goal], goalTransactions: [transaction] }));
+  assert.doesNotThrow(() => validateBackupPayload({ ...envelope, goals: [goal] }));
   assert.doesNotThrow(() => validateBackupPayload({
-    app: 'PocketPal',
+    ...envelope,
     goals: [{ ...goal, savedMinor: 500 }],
     goalTransactions: [
       { id: 2, goalId: 1, kind: 'withdrawal', amountMinor: 500, occurredAt: '2026-11-02T10:00:00.000Z' },
       { id: 1, goalId: 1, kind: 'deposit', amountMinor: 1000, occurredAt: '2026-11-01T10:00:00.000Z' },
     ],
   }));
-  assert.throws(() => validateBackupPayload({ app: 'PocketPal', goalTransactions: [] }), /Invalid PocketPal backup file/);
+  assert.throws(() => validateBackupPayload({ ...envelope, goals: undefined, goalTransactions: [] }), /Invalid PocketPal backup file/);
   assert.throws(
-    () => validateBackupPayload({ app: 'PocketPal', goals: [goal], goalTransactions: [{ ...transaction, amountMinor: 999 }] }),
+    () => validateBackupPayload({ ...envelope, goals: [goal], goalTransactions: [{ ...transaction, amountMinor: 999 }] }),
     /Invalid PocketPal backup file/
   );
   assert.throws(
-    () => validateBackupPayload({ app: 'PocketPal', goals: [goal], goalTransactions: [transaction, transaction] }),
+    () => validateBackupPayload({ ...envelope, goals: [goal], goalTransactions: [transaction, transaction] }),
     /Invalid PocketPal backup file/
   );
   assert.throws(
-    () => validateBackupPayload({ app: 'PocketPal', goals: [goal], goalTransactions: [{ ...transaction, goalId: 2 }] }),
+    () => validateBackupPayload({ ...envelope, goals: [goal], goalTransactions: [{ ...transaction, goalId: 2 }] }),
     /Invalid PocketPal backup file/
   );
   assert.throws(
     () => validateBackupPayload({
-      app: 'PocketPal',
+      ...envelope,
       goals: [{ ...goal, savedMinor: 0 }],
       goalTransactions: [transaction, { ...transaction, id: 2, kind: 'withdrawal', amountMinor: 1001 }],
     }),
