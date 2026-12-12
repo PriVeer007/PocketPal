@@ -64,17 +64,17 @@ export function ReleaseLab() {
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
             <div className="max-w-2xl">
               <p className="text-xs font-bold tracking-[0.14em] text-forest uppercase">
-                What’s New in V1.6.12
+                What’s New in v1.6.23
               </p>
               <h2
                 id="whats-new-heading"
                 className="mt-2 text-3xl font-bold tracking-tight text-ink sm:text-4xl"
               >
-                Try the V1.6.12 release features
+                Try the v1.6.23 release features
               </h2>
               <p className="mt-3 text-base text-ink-muted">
-                Test reversible budgeting modes, 2-tap optional logging, and how
-                V1.6.12 triggers 20%, 10%, and 0% budget alert popups.
+                Test Monthly Cycle rollover, reversible budgeting modes, 2-tap
+                optional logging, and 20%, 10%, and 0% budget alert popups.
               </p>
             </div>
             <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border border-border-subtle bg-paper px-3 py-1.5 font-mono text-xs text-forest">
@@ -159,7 +159,7 @@ export function ReleaseLab() {
                 </div>
                 <p className="mt-1 text-xs text-ink-muted">
                   {mode === 'monthly'
-                    ? 'Tracks daily room against your cycle reset date.'
+                    ? 'Carries closing balance forward as monthly rollover & tracks daily room.'
                     : 'Tracks net inflows and spending without a fixed reset.'}
                 </p>
               </motion.div>

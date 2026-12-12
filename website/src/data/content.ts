@@ -1,13 +1,13 @@
 export const LINKS = {
   repo: 'https://github.com/PriVeer007/PocketPal',
-  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/V1.6.12',
+  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/1.6.23',
   apkDownload:
-    'https://github.com/PriVeer007/PocketPal/releases/download/V1.6.12/PocketPalFullRelease.apk',
+    'https://github.com/PriVeer007/PocketPal/releases/download/1.6.23/PocketPal__.apk',
   feedbackForm:
     'https://docs.google.com/forms/d/e/1FAIpQLScaCpfu5523qb_Ck7kdXsqP-pq45AMBB8uyY7_C578hS3HqrQ/viewform?usp=dialog',
-  version: 'V1.6.12',
-  apkName: 'PocketPalFullRelease.apk',
-  apkSize: '105.6 MB',
+  version: 'v1.6.23',
+  apkName: 'PocketPal__.apk',
+  apkSize: '157.8 MB',
 } as const;
 
 export interface NavItem {
@@ -32,21 +32,21 @@ export interface HighlightItem {
 export const HIGHLIGHTS: HighlightItem[] = [
   {
     number: '01',
-    title: 'Offline Notifications & Check-Ins',
+    title: 'UI Refactor & Smooth Animations',
     description:
-      'Local Android alerts for budget thresholds and daily check-in reminders across Monthly Cycle and No Fixed Cycle modes.',
+      'Refactored layouts, spacing, alignment, and visual hierarchy across screens with smoother transitions and dynamic UI interactions.',
   },
   {
     number: '02',
-    title: '20%, 10% & 0% Budget Popups',
+    title: 'Monthly Cycle Rollover',
     description:
-      'In-app alerts when your remaining balance hits low, critical, or exhausted thresholds—with smart re-triggering after recovery.',
+      'Carry a Monthly Cycle closing balance forward as rollover, with eligible income received during a cycle included in available funds.',
   },
   {
     number: '03',
-    title: '43-Step Interactive Tutorial',
+    title: 'Offline Alerts & 43-Step Tutorial',
     description:
-      'Guided spotlights and real UI walkthroughs using isolated demo data so your actual financial records stay untouched.',
+      'Local Android budget notifications, 20%/10%/0% popup guardrails, and an interactive 43-step walkthrough using isolated demo data.',
   },
   {
     number: '04',
@@ -65,8 +65,8 @@ export interface InstallStep {
 export const INSTALL_STEPS: InstallStep[] = [
   {
     step: '01',
-    title: 'Download PocketPalFullRelease.apk',
-    detail: 'Grab the verified V1.6.12 Android build (105.6 MB) directly from GitHub Releases.',
+    title: 'Download PocketPal__.apk',
+    detail: 'Grab the verified v1.6.23 Android build (157.8 MB) directly from GitHub Releases.',
   },
   {
     step: '02',
@@ -108,6 +108,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: 'v1.6.23',
+    date: 'Dec 12, 2026',
+    title: 'UI Refactor, Animation Update & Monthly Rollover',
+    notes: [
+      'UI Refactor: Cleaner, more consistent appearance with improved layouts, spacing, alignment, and visual hierarchy across application screens.',
+      'Animations & Transitions: Updated interface components with basic animations and smoother screen transitions for a more polished, dynamic feel.',
+      'Monthly Rollover: Carry a Monthly Cycle closing balance forward as rollover; eligible income received during a cycle is included in available funds.',
+      'Note: Primarily focuses on UI improvements, smoother usability, and monthly rollover without major workflow disruptions.',
+    ],
+  },
+  {
     version: 'V1.6.12',
     date: 'Dec 1, 2026',
     title: 'Notifications, Budget Popups & 43-Step Interactive Tutorial',
@@ -147,35 +158,35 @@ export interface ReleaseFeatureSpotlight {
   points: string[];
 }
 
-export const V1612_FEATURES: ReleaseFeatureSpotlight[] = [
+export const LATEST_RELEASE_FEATURES: ReleaseFeatureSpotlight[] = [
   {
     number: '01',
-    tag: 'Notifications',
-    title: 'Offline Alerts & Daily Check-Ins',
+    tag: 'UI Refactor',
+    title: 'Cleaner Layouts & Visual Hierarchy',
     points: [
-      'Local Android notifications for budget thresholds & daily reminders',
-      'Supports Monthly Cycle & No Fixed Cycle modes',
-      'Duplicate prevention & repeated exhaustion handling',
+      'Refactored UI for a cleaner, more consistent appearance',
+      'Improved spacing, alignment & visual hierarchy',
+      'Visual consistency across all application screens',
     ],
   },
   {
     number: '02',
-    tag: 'Popup Alerts',
-    title: '20%, 10% & 0% Budget Guardrails',
+    tag: 'Animations',
+    title: 'Smoother Transitions & Interactions',
     points: [
-      'In-app popups at low (20%), critical (10%) & exhausted (0%)',
-      'Review or dismiss alerts; re-triggers after budget recovery',
-      'Updates live across expense, income & savings changes',
+      'Added animations & transitions for dynamic interactions',
+      'Updated interface components for a smoother UX',
+      'More polished, modern presentation & usability',
     ],
   },
   {
     number: '03',
-    tag: 'Tutorial Mode',
-    title: '43-Step Guided Walkthrough',
+    tag: 'Monthly Rollover',
+    title: 'Carry Closing Balances Forward',
     points: [
-      'Interactive spotlights & real UI demonstrations',
-      'Isolated demo data protects actual financial records',
-      'Restart anytime; safely demos settings & backup flows',
+      'Monthly Cycle closing balance carries forward as rollover',
+      'Eligible cycle income included in available funds',
+      'Reversible cycle switching with preserved history',
     ],
   },
 ];
@@ -217,9 +228,9 @@ export interface FaqItem {
 
 export const FAQS: FaqItem[] = [
   {
-    question: 'What changed in V1.6.12 (PocketPalFullRelease.apk)?',
+    question: 'What changed in v1.6.23 (PocketPal__.apk)?',
     answer:
-      'V1.6.12 adds offline local Android notifications (budget thresholds and daily check-in reminders), in-app budget popup alerts at 20%, 10%, and 0% remaining, and a 43-step interactive tutorial using isolated demo data.',
+      'v1.6.23 delivers a full UI refactor for cleaner layouts, spacing, and visual hierarchy, adds smoother animations and screen transitions, and introduces Monthly Cycle rollover so closing balances carry forward.',
   },
   {
     question: 'Does the 43-step tutorial overwrite my real transactions?',

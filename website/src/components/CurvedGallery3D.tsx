@@ -29,15 +29,15 @@ const SLIDES: GallerySlide[] = [
   },
   {
     id: 'flexible-cycles',
-    label: 'V1.6.12 · Alerts & Popups',
-    subtitle: 'Offline notifications & 20%, 10%, 0% budget threshold alerts',
+    label: 'v1.6.23 · Monthly Rollover',
+    subtitle: 'Carry closing balances forward & stay ahead with 20%, 10%, 0% alerts',
     cardSpec: {
-      eyebrow: 'NEW IN V1.6.12',
-      title: 'Budget Guardrails',
-      metric: '20% · 10% · 0% Alerts',
+      eyebrow: 'NEW IN v1.6.23',
+      title: 'Monthly Rollover & Alerts',
+      metric: 'Rollover + Guardrails',
       caption:
-        'Local Android reminders and in-app popups keep you ahead of low, critical, and exhausted budgets.',
-      bullets: ['Offline notifications', 'Smart recovery re-trigger', 'Cycle & flexible modes'],
+        'Carry your Monthly Cycle closing balance forward automatically, paired with 20%, 10%, and 0% budget guardrails.',
+      bullets: ['Monthly cycle rollover', 'UI refactor & animations', 'Cycle & flexible modes'],
       dark: false,
     },
   },
@@ -49,7 +49,7 @@ const SLIDES: GallerySlide[] = [
   },
   {
     id: 'optional-logs',
-    label: 'V1.6.12 · Tutorial Mode',
+    label: 'Tutorial Mode · 43 Steps',
     subtitle: '43-step guided walkthrough on isolated demo data',
     cardSpec: {
       eyebrow: '43-STEP WALKTHROUGH',
@@ -162,7 +162,7 @@ function createCardTexture(spec: NonNullable<GallerySlide['cardSpec']>): THREE.C
 
   ctx.fillStyle = muted;
   ctx.font = '500 26px "JetBrains Mono", monospace';
-  ctx.fillText('POCKETPAL · ANDROID V1.6.12', 64, 1210);
+  ctx.fillText('POCKETPAL · ANDROID v1.6.23', 64, 1210);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -573,7 +573,7 @@ export function CurvedGallery3D() {
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 camera={{ position: [0, 0, 5.4], fov: 44 }}
                 gl={{ antialias: true, alpha: true }}
-                aria-label="3D swirling ribbon gallery of PocketPal app screens and V1.6.12 features"
+                aria-label="3D swirling ribbon gallery of PocketPal app screens and v1.6.23 features"
               >
                 <SwirlRibbonScene
                   targetProgress={targetProgress}

@@ -30,7 +30,7 @@ import {
   INSTALL_STEPS,
   LINKS,
   TECH_STACK,
-  V1612_FEATURES,
+  LATEST_RELEASE_FEATURES,
 } from './data/content';
 
 function HeroFallbackCard() {
@@ -100,7 +100,7 @@ export default function App() {
             >
               <div className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold tracking-wide text-forest shadow-xs">
                 <span className="h-1.5 w-1.5 rounded-full bg-mint" aria-hidden="true" />
-                <span>Android {LINKS.version} · Alerts, Budget Popups &amp; 43-Step Tutorial</span>
+                <span>Android {LINKS.version} · UI Refactor, Animations &amp; Monthly Rollover</span>
               </div>
 
               <h1 className="mt-6 text-balance text-4xl font-bold tracking-[-0.03em] text-ink sm:text-5xl lg:text-[3.5rem] lg:leading-[1.05]">
@@ -458,7 +458,7 @@ export default function App() {
               </AnimatePresence>
             </div>
 
-            {/* V1.6.12 Feature Breakdown */}
+            {/* v1.6.23 Feature Breakdown */}
             <Reveal delay={0.08}>
               <div className="mt-8 rounded-2xl border border-forest/25 bg-mint-soft/30 p-6 sm:p-7">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -477,7 +477,7 @@ export default function App() {
                 </div>
 
                 <div className="mt-5 grid gap-4 sm:grid-cols-3">
-                  {V1612_FEATURES.map((item) => (
+                  {LATEST_RELEASE_FEATURES.map((item) => (
                     <div
                       key={item.number}
                       className="rounded-xl border border-border-subtle bg-surface p-4"
