@@ -19,10 +19,17 @@ import {
 import type { ScrollViewInstance } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
+import Animated, {
+  useAnimatedProps,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import type { SharedValue } from 'react-native-reanimated';
 import { ColorPalette, Colors, Fonts, Spacing, ThemeMode, Typography } from '@/constants/theme';
 import { calculateLoggingStreak, categoryColor, currencyDigits, formatMoney, monthCalendarData } from '@/finance.mjs';
 import { Category, Expense, useFinance } from '@/store';
-import { MotionBar, MotionPressable, MotionProgress, ScreenMotion } from '@/components/motion';
+import { Motion, MotionBar, MotionEntrance, MotionPressable, MotionProgress, MotionSelectedView, ScreenMotion } from '@/components/motion';
 import {
   calculateTutorialScrollOffset,
   createTutorialTargetRegistration,
@@ -342,7 +349,11 @@ export function Screen({
   const content = (
     <View style={[styles.screenContent, !scroll && styles.screenContentFill]}>
       {title ? (
-        <ScreenMotion style={styles.header}>
+        <ScreenMotion
+          style={styles.header}
+          disableAnimation={tutorialMode}
+          delay={0}
+        >
           <View style={{ flex: 1, gap: 4 }}>
             {eyebrow ? (
               <AppText variant="eyebrow" color={p.accent} style={styles.eyebrow}>
@@ -356,7 +367,11 @@ export function Screen({
           {action}
         </ScreenMotion>
       ) : null}
-      <ScreenMotion style={[styles.screenBody, !scroll && styles.screenBodyFill]}>
+      <ScreenMotion
+        style={[styles.screenBody, !scroll && styles.screenBodyFill]}
+        disableAnimation={tutorialMode}
+        delay={120}
+      >
         {children}
       </ScreenMotion>
     </View>
@@ -610,7 +625,7 @@ export function BottomNav() {
       {tabs.map((tab) => {
         const active = tab.path === '/' ? path === '/' : path.startsWith(tab.path);
         const tabContent = (
-          <Pressable
+          <MotionPressable
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             accessibilityLabel={tab.label}
@@ -634,7 +649,8 @@ export function BottomNav() {
             style={styles.tab}
             hitSlop={6}
           >
-            <View
+            <MotionSelectedView
+              active={active}
               style={[
                 styles.tabIconBadge,
                 active ? { backgroundColor: p.accentSoft } : { backgroundColor: 'transparent' },
@@ -645,7 +661,7 @@ export function BottomNav() {
                 size={20}
                 tintColor={active ? p.accent : p.textSecondary}
               />
-            </View>
+            </MotionSelectedView>
             <AppText
               variant="caption"
               weight={active ? '600' : '400'}
@@ -654,7 +670,7 @@ export function BottomNav() {
             >
               {tab.label}
             </AppText>
-          </Pressable>
+          </MotionPressable>
         );
         return (
           <View key={tab.path} style={styles.tabSlot}>
@@ -689,7 +705,7 @@ export function FloatingAdd() {
       spotlightShape="circle"
       style={[styles.fabContainer, { bottom: bottomOffset }]}
     >
-      <Pressable
+      <MotionPressable
         accessibilityRole="button"
         accessibilityLabel="Add New Spend"
         onPress={() => {
@@ -697,16 +713,13 @@ export function FloatingAdd() {
           if (tutorialMode) markTutorialAction('open-add');
           router.push('/add');
         }}
-        style={({ pressed }) => [
+        style={[
           styles.fab,
-          {
-            backgroundColor: p.accent,
-            transform: [{ scale: pressed ? 0.94 : 1 }],
-          },
+          { backgroundColor: p.accent },
         ]}
       >
         <SymbolView name={{ ios: 'plus', android: 'add', web: 'add' }} size={24} tintColor={onAccent} />
-      </Pressable>
+      </MotionPressable>
     </SpotlightTarget>
   );
 }
@@ -951,6 +964,7 @@ export function DailySpendTrendChart({
                 >
                   <MotionBar
                     height={barHeight}
+                    animateFromZero
                     style={[
                       styles.bar,
                       {
@@ -1031,6 +1045,48 @@ export function CategoryBreakdownList({
   );
 }
 
+const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+
+function AnimatedDonutSegment({
+  segment,
+  size,
+  radius,
+  circumference,
+  totalSweepLength,
+  reveal,
+}: {
+  segment: { category: string; segmentLength: number; startLength: number };
+  size: number;
+  radius: number;
+  circumference: number;
+  totalSweepLength: number;
+  reveal: SharedValue<number>;
+}) {
+  const animatedProps = useAnimatedProps(() => {
+    const revealedLength = Math.min(
+      segment.segmentLength,
+      Math.max(0, reveal.value * totalSweepLength - segment.startLength)
+    );
+    return {
+      strokeDasharray: `${revealedLength} ${circumference - revealedLength}`,
+    };
+  });
+
+  return (
+    <AnimatedCircle
+      cx={size / 2}
+      cy={size / 2}
+      r={radius}
+      fill="none"
+      stroke={categoryColor(segment.category)}
+      strokeWidth={Math.max(8, Math.round(size * 0.09))}
+      strokeDashoffset={-segment.startLength}
+      transform={`rotate(-90 ${size / 2} ${size / 2})`}
+      animatedProps={animatedProps}
+    />
+  );
+}
+
 export function CategoryDonut({
   segments,
   size = 110,
@@ -1040,9 +1096,31 @@ export function CategoryDonut({
   size?: number;
 }>) {
   const p = usePalette();
+  const reducedMotion = useReducedMotion();
   const strokeWidth = Math.max(8, Math.round(size * 0.09));
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius;
+  const reveal = useSharedValue(reducedMotion ? 1 : 0);
+  const totalSegmentLength = segments.reduce(
+    (total, segment) =>
+      total + circumference * Math.min(100, Math.max(0, segment.percentage)) / 100,
+    0
+  );
+  const chartDataSignature = segments
+    .map((segment) => `${segment.category}:${segment.percentage}`)
+    .join('|');
+  useEffect(() => {
+    if (reducedMotion) {
+      reveal.value = 1;
+      return;
+    }
+    reveal.value = 0;
+    reveal.value = withTiming(1, {
+      duration: Motion.durations.chart,
+      easing: Motion.easing.in,
+    });
+  }, [chartDataSignature, reducedMotion, reveal]);
+
   const renderedSegments = segments.map((segment, index) => {
     const precedingPercentage = segments
       .slice(0, index)
@@ -1051,16 +1129,17 @@ export function CategoryDonut({
     return {
       ...segment,
       segmentLength,
-      dashOffset: -(circumference * precedingPercentage / 100),
+      startLength: circumference * precedingPercentage / 100,
     };
   });
 
   return (
-    <View
-      style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
-      accessibilityRole="image"
-      accessibilityLabel={`Spending category chart with ${segments.length} categories`}
-    >
+    <MotionEntrance distance={4} style={{ width: size, height: size }}>
+      <View
+        style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}
+        accessibilityRole="image"
+        accessibilityLabel={`Spending category chart with ${segments.length} categories`}
+      >
       <Svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} style={StyleSheet.absoluteFill}>
         <Circle
           cx={size / 2}
@@ -1071,24 +1150,22 @@ export function CategoryDonut({
           strokeWidth={strokeWidth}
         />
         {renderedSegments.map((segment) => (
-            <Circle
-              key={segment.category}
-              cx={size / 2}
-              cy={size / 2}
-              r={radius}
-              fill="none"
-              stroke={categoryColor(segment.category)}
-              strokeWidth={strokeWidth}
-              strokeDasharray={`${segment.segmentLength} ${circumference - segment.segmentLength}`}
-              strokeDashoffset={segment.dashOffset}
-              transform={`rotate(-90 ${size / 2} ${size / 2})`}
-            />
+          <AnimatedDonutSegment
+            key={`${segment.category}:${segment.percentage}`}
+            segment={segment}
+            size={size}
+            radius={radius}
+            circumference={circumference}
+            totalSweepLength={totalSegmentLength}
+            reveal={reveal}
+          />
         ))}
       </Svg>
       <View style={{ alignItems: 'center', justifyContent: 'center', paddingHorizontal: strokeWidth + 4 }}>
         {children}
       </View>
-    </View>
+      </View>
+    </MotionEntrance>
   );
 }
 
@@ -1325,9 +1402,10 @@ export function ExpenseCalendarHeatmap({
           }
 
           return (
-            <Pressable
+            <MotionPressable
               key={day.dateKey}
               disabled={day.isFuture}
+              hoverScale={1.04}
               onPress={() => setSelectedDateKey(isSelected ? null : day.dateKey)}
               accessibilityRole="button"
               accessibilityLabel={`${day.dateKey}: ${day.amountMinor > 0 ? formatMoney(day.amountMinor, currency) : 'Zero spend'}`}
@@ -1359,7 +1437,7 @@ export function ExpenseCalendarHeatmap({
               {day.isZeroSpend ? (
                 <View style={[styles.zeroDot, { backgroundColor: '#22C55E' }]} />
               ) : null}
-            </Pressable>
+            </MotionPressable>
           );
         })}
       </View>

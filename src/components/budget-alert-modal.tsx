@@ -1,10 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { Animated, Modal, Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect } from 'react';
+import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SymbolView } from 'expo-symbols';
 import { AppText, Surface, ui, useAccentForeground, usePalette } from '@/components/app-ui';
 import { formatMoney } from '@/finance.mjs';
 import type { BudgetAlert } from '@/store';
 import { Spacing } from '@/constants/theme';
+import { Motion } from '@/components/motion';
 
 export function BudgetAlertModal({
   alert,
@@ -17,17 +19,26 @@ export function BudgetAlertModal({
 }) {
   const p = usePalette();
   const onAccent = useAccentForeground();
-  const [entrance] = useState(() => new Animated.Value(0));
+  const entrance = useSharedValue(0);
+  const reducedMotion = useReducedMotion();
 
   useEffect(() => {
     if (!alert) return;
-    entrance.setValue(0);
-    Animated.timing(entrance, {
-      toValue: 1,
-      duration: 220,
-      useNativeDriver: true,
-    }).start();
-  }, [alert, entrance]);
+    entrance.value = 0;
+    entrance.value = withTiming(1, { duration: reducedMotion ? 0 : Motion.durations.modal });
+  }, [alert, entrance, reducedMotion]);
+
+  const surfaceStyle = useAnimatedStyle(() => ({
+    opacity: entrance.value,
+    transform: [
+      { scale: 0.96 + entrance.value * 0.04 },
+      { translateY: (1 - entrance.value) * 8 },
+    ],
+  }));
+
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: entrance.value,
+  }));
 
   if (!alert) return null;
   const exhausted = alert.threshold === 'exhausted';
@@ -46,13 +57,8 @@ export function BudgetAlertModal({
 
   return (
     <Modal visible transparent animationType="none" onRequestClose={onDismiss}>
-      <View style={styles.backdrop}>
-        <Animated.View
-          style={{
-            opacity: entrance,
-            transform: [{ scale: entrance.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }],
-          }}
-        >
+      <Animated.View style={[styles.backdrop, backdropStyle]}>
+        <Animated.View style={surfaceStyle}>
           <Surface style={[styles.modal, { borderColor: accent }]}>
             <View style={[styles.icon, { backgroundColor: accent + '22' }]}>
               <SymbolView
@@ -89,7 +95,7 @@ export function BudgetAlertModal({
             </View>
           </Surface>
         </Animated.View>
-      </View>
+      </Animated.View>
     </Modal>
   );
 }

@@ -18,6 +18,7 @@ import { allowanceProgress, formatMoney, reconcileGoalBalances } from '@/finance
 import { Goal, useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
+import { MotionEntrance } from '@/components/motion';
 
 export default function GoalsScreen() {
   const p = usePalette();
@@ -77,6 +78,7 @@ export default function GoalsScreen() {
         {goals.length ? (
           <>
             {/* Overview Banner */}
+            <MotionEntrance delay={0} disableAnimation={tutorialMode}>
             <Surface style={{ padding: Spacing.twenty, backgroundColor: p.accentSoft, borderColor: p.accentSoft, gap: Spacing.eight }}>
               <AppText variant="eyebrow" color={p.accent}>
                 SAVINGS PROGRESS
@@ -89,6 +91,7 @@ export default function GoalsScreen() {
                 {totalTarget > 0 ? ` of ${formatMoney(totalTarget, preferences.currency)} total targets` : ''}
               </AppText>
             </Surface>
+            </MotionEntrance>
 
             <SectionTitle title="Your Targets" detail="Small, steady contributions add up" />
 
@@ -98,7 +101,12 @@ export default function GoalsScreen() {
               const isComplete = savedMinor >= goal.targetMinor;
 
               return (
-                <Surface key={goal.id} style={{ gap: Spacing.twelve }}>
+                <MotionEntrance
+                  key={goal.id}
+                  delay={120 + (goals.indexOf(goal) % 4) * 120}
+                  disableAnimation={tutorialMode}
+                >
+                <Surface style={{ gap: Spacing.twelve }}>
                   <View style={[ui.row, { justifyContent: 'space-between' }]}>
                     <View style={{ flex: 1, gap: Spacing.two }}>
                       <AppText variant="headline">{goal.name}</AppText>
@@ -183,6 +191,7 @@ export default function GoalsScreen() {
                     </SpotlightTarget>
                   </View>
                 </Surface>
+                </MotionEntrance>
               );
             })}
           </>

@@ -40,6 +40,7 @@ import {
 import type { ActivityRecord } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
+import { Motion, MotionEntrance } from '@/components/motion';
 
 function formatSignedMoney(minor: number, currency: string) {
   return minor < 0
@@ -262,6 +263,7 @@ export default function Dashboard() {
         }
       >
         {/* Main Balance Hero Card */}
+        <MotionEntrance delay={0} disableAnimation={tutorialMode}>
         <SpotlightTarget targetId="dashboard-balance">
         <Surface style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }]}>
           <View style={[ui.row, { justifyContent: 'space-between' }]}>
@@ -334,10 +336,12 @@ export default function Dashboard() {
           )}
         </Surface>
         </SpotlightTarget>
+        </MotionEntrance>
 
         {!isNoCycleView && !tutorialMode ? (
+          <MotionEntrance delay={120} disableAnimation={tutorialMode}>
           <Animated.View
-            layout={LinearTransition.duration(220)}
+            layout={LinearTransition.duration(Motion.durations.collapsible)}
             style={[
               styles.budgetBreakdownCard,
               { backgroundColor: p.backgroundElement, borderColor: p.border },
@@ -366,8 +370,8 @@ export default function Dashboard() {
             </Pressable>
             {budgetBreakdownExpanded ? (
               <Animated.View
-                entering={FadeIn.duration(180)}
-                exiting={FadeOut.duration(140)}
+                entering={FadeIn.duration(Motion.durations.collapsible)}
+                exiting={FadeOut.duration(Motion.durations.small)}
                 style={styles.budgetBreakdownContent}
               >
                 <View style={styles.budgetFundGroup}>
@@ -442,6 +446,7 @@ export default function Dashboard() {
               </Animated.View>
             ) : null}
           </Animated.View>
+          </MotionEntrance>
         ) : null}
 
         {scheduledMonthlyDate ? (
@@ -458,6 +463,7 @@ export default function Dashboard() {
         ) : null}
 
         {/* Pace & Room Metrics */}
+        <MotionEntrance delay={240} disableAnimation={tutorialMode}>
         <View style={styles.metricRow}>
           <SpotlightTarget targetId="dashboard-room" style={styles.metricCard}>
           <Surface
@@ -493,11 +499,15 @@ export default function Dashboard() {
             </AppText>
           </Surface>
         </View>
+        </MotionEntrance>
 
         {/* Daily Logging Streak */}
-        <StreakCard expenses={expenses} />
+        <MotionEntrance delay={360} disableAnimation={tutorialMode}>
+          <StreakCard expenses={expenses} />
+        </MotionEntrance>
 
         {/* Spending Trend Graph */}
+        <MotionEntrance delay={480} disableAnimation={tutorialMode}>
         <View style={{ gap: Spacing.twelve }}>
           <SectionTitle
             title="Spending Trend"
@@ -513,6 +523,7 @@ export default function Dashboard() {
             onGranularityChange={setGranularity}
           />
         </View>
+        </MotionEntrance>
 
         {/* Category Guardrails */}
         <View style={{ gap: Spacing.twelve }}>

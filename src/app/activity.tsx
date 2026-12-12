@@ -21,6 +21,7 @@ import type { ActivityRecord } from '@/finance.mjs';
 import { CATEGORIES, Category, Expense, useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { Spacing } from '@/constants/theme';
+import { MotionEntrance } from '@/components/motion';
 
 function formatDayHeader(isoString: string) {
   const date = new Date(isoString);
@@ -133,6 +134,7 @@ export default function ActivityScreen() {
     <AppScaffold showFloatingAdd={false}>
       <Screen tutorialScrollRoute="/activity" eyebrow="Your Records" title="Activity">
         {/* Search Bar */}
+        <MotionEntrance delay={0} disableAnimation={tutorialMode}>
         <SpotlightTarget targetId="activity-list">
         <View style={[ui.row, { gap: Spacing.eight }]}>
           <View
@@ -177,7 +179,9 @@ export default function ActivityScreen() {
           ) : null}
         </View>
         </SpotlightTarget>
+        </MotionEntrance>
 
+        <MotionEntrance delay={120} disableAnimation={tutorialMode}>
         <SpotlightTarget targetId="activity-filter">
         <View style={ui.wrapRow}>
           {([
@@ -209,6 +213,7 @@ export default function ActivityScreen() {
           })}
         </View>
         </SpotlightTarget>
+        </MotionEntrance>
 
         {/* Expense category filters */}
         {typeFilter === 'all' || typeFilter === 'expense' ? (
@@ -248,6 +253,11 @@ export default function ActivityScreen() {
         </View>
 
         {/* Grouped Activity List */}
+        <MotionEntrance
+          delay={240}
+          disableAnimation={tutorialMode}
+          style={{ gap: Spacing.sixteen }}
+        >
         {sortedDays.length ? (
           sortedDays.map((dayKey) => {
             const dayItems = grouped[dayKey];
@@ -386,6 +396,7 @@ export default function ActivityScreen() {
             }
           />
         )}
+        </MotionEntrance>
       </Screen>
     </AppScaffold>
   );
