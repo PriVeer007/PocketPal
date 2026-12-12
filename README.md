@@ -4,7 +4,7 @@
 
 PocketPal is an offline-first personal budgeting app for students. It helps people understand where limited or irregular funds go, keep income and spending records, plan around an allowance cycle, and set money aside toward savings goals.
 
-## The problem and project objectives
+## The Problem
 
 Students often balance food, transport, study costs, social activities, and savings with limited or irregular income. Without a reliable record of everyday activity, it can be difficult to understand spending patterns or know how much remains available.
 
@@ -200,6 +200,7 @@ The in-app About screen credits **Team PocketPal**, with **Raj Tivari** for fron
 ## Limitations and future scope
 
 Implemented portability consists of JSON backup/restore and expense-only CSV export. CSV import, automatic backups, accounts, cloud synchronization, bank connections, and shared budgets are not implemented. They are possible future improvements, not current features. JSON exports are not encrypted by the app.
+Cloud synchronisation, bank connections, cross-device accounts, and shared household/student budgets are not currently implemented. These are possible future directions, not current features. They may not be implemented due to our offline-first principle, but can be discussed in the future.
 
 ## Privacy and data storage
 
