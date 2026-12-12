@@ -20,6 +20,7 @@ import {
 import {
   allowanceProgress,
   calculateBudgetSummary,
+  calculateCycleLedgerTotals,
   calculateDailyAverageMinor,
   elapsedCycleDays,
   calculateNoCycleSummary,
@@ -32,9 +33,7 @@ import {
   getBudgetModeState,
   monthlySpendTrend,
   nextCycleStart,
-  reconcileGoalBalances,
   sumExpenses,
-  sumReservedSavingsMinor,
   weeklySpendTrend,
 } from '@/finance.mjs';
 import type { ActivityRecord } from '@/finance.mjs';
@@ -109,7 +108,7 @@ const CATEGORIES_FOR_DASHBOARD = ['Food', 'Transport', 'Study', 'Social', 'Shopp
 
 export default function Dashboard() {
   const p = usePalette();
-  const { preferences, expenses, incomes, goals, goalRecords, goalTransactions, budgets, zeroSpendDays } = useFinance();
+  const { preferences, expenses, incomes, goalRecords, goalTransactions, budgets, zeroSpendDays } = useFinance();
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const nextDay = new Date();
@@ -141,10 +140,15 @@ export default function Dashboard() {
   const displayStart = isNoCycleView ? rollingStart : start;
   const spent = useMemo(() => sumExpenses(expenses, displayStart, now), [expenses, displayStart, now]);
   const cycleSpent = useMemo(() => sumExpenses(expenses, start, now), [expenses, start, now]);
-  const goalBalances = useMemo(() => reconcileGoalBalances(goals, goalTransactions), [goals, goalTransactions]);
-  const savingsReservedMinor = useMemo(
-    () => sumReservedSavingsMinor(goalBalances),
-    [goalBalances]
+  const cycleLedger = useMemo(
+    () => calculateCycleLedgerTotals({
+      cycleStartDate: start,
+      cycleEndDate: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
+      expenses,
+      incomes,
+      goalTransactions,
+    }),
+    [start, now, expenses, incomes, goalTransactions]
   );
   const daysLeft = useMemo(
     () => Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 86400000)),
@@ -158,17 +162,18 @@ export default function Dashboard() {
     () =>
       calculateBudgetSummary({
         allowanceMinor: preferences.allowanceMinor,
+        rolloverMinor: preferences.monthlyRolloverMinor,
         incomes,
         cycleStartDate: start,
         cycleThroughDate: now,
-        expenseMinor: cycleSpent,
-        savingsReservedMinor,
+        expenseMinor: cycleLedger.expenseMinor,
+        savingsActivityMinor: cycleLedger.savingsActivityMinor,
         totalCycleDays,
         daysLeft,
         pacingMode: preferences.pacingMode,
         zeroSpendDays,
       }),
-    [preferences.allowanceMinor, incomes, start, now, cycleSpent, savingsReservedMinor, totalCycleDays, daysLeft, preferences.pacingMode, zeroSpendDays]
+    [preferences.allowanceMinor, preferences.monthlyRolloverMinor, incomes, start, now, cycleLedger, totalCycleDays, daysLeft, preferences.pacingMode, zeroSpendDays]
   );
   const noCycleSummary = useMemo(
     () =>
@@ -357,6 +362,40 @@ export default function Dashboard() {
         </Surface>
         </SpotlightTarget>
 
+        {!isNoCycleView ? (
+          <Surface
+            style={[
+              styles.rolloverCard,
+              { backgroundColor: p.backgroundElement, borderColor: p.border },
+            ]}
+          >
+            <AppText variant="captionMedium" weight="700" color={p.textSecondary}>
+              Monthly + Previous Rollover
+            </AppText>
+            <View style={[ui.row, { justifyContent: 'space-between' }]}>
+              <AppText variant="caption" color={p.textSecondary}>Monthly Allowance</AppText>
+              <AppText variant="captionMedium" color={p.text} tabular>
+                {formatMoney(budgetSummary.allowanceMinor, preferences.currency)}
+              </AppText>
+            </View>
+            <View style={[ui.row, { justifyContent: 'space-between' }]}>
+              <AppText variant="caption" color={p.textSecondary}>Previous Rollover</AppText>
+              <AppText variant="captionMedium" color={p.text} tabular>
+                {formatSignedMoney(budgetSummary.rolloverMinor, preferences.currency)}
+              </AppText>
+            </View>
+            <View style={[styles.rolloverTotal, { borderTopColor: p.border }]}>
+              <AppText variant="captionMedium" color={p.textSecondary}>Opening Funds</AppText>
+              <AppText variant="captionMedium" weight="700" color={p.text} tabular>
+                {formatSignedMoney(
+                  budgetSummary.allowanceMinor + budgetSummary.rolloverMinor,
+                  preferences.currency
+                )}
+              </AppText>
+            </View>
+          </Surface>
+        ) : null}
+
         {scheduledMonthlyDate ? (
           <Surface style={{ gap: Spacing.four, backgroundColor: p.accentSoft }}>
             <AppText variant="bodyMedium" weight="700" color={p.accent}>
@@ -537,6 +576,20 @@ const styles = StyleSheet.create({
     padding: Spacing.twenty,
     borderRadius: 18,
     gap: Spacing.sixteen,
+  },
+  rolloverCard: {
+    paddingHorizontal: Spacing.sixteen,
+    paddingVertical: Spacing.twelve,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    gap: Spacing.eight,
+  },
+  rolloverTotal: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: Spacing.eight,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
   },
   heroDivider: {
     height: StyleSheet.hairlineWidth,

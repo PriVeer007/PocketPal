@@ -16,7 +16,7 @@ import {
   usePalette,
   SpotlightTarget,
 } from '@/components/app-ui';
-import { buildActivityRecords, formatMoney, localDateKey } from '@/finance.mjs';
+import { buildActivityRecords, describeActivityRecord, formatMoney, localDateKey } from '@/finance.mjs';
 import type { ActivityRecord } from '@/finance.mjs';
 import { CATEGORIES, Category, Expense, useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
@@ -130,7 +130,7 @@ export default function ActivityScreen() {
   };
 
   return (
-    <AppScaffold>
+    <AppScaffold showFloatingAdd={false}>
       <Screen tutorialScrollRoute="/activity" eyebrow="Your Records" title="Activity">
         {/* Search Bar */}
         <SpotlightTarget targetId="activity-list">
@@ -194,7 +194,7 @@ export default function ActivityScreen() {
                 key={option.id}
                 onPress={() => {
                   setTypeFilter(option.id);
-                  if (option.id === 'income' || option.id === 'savings') setFilter('All');
+                  if (option.id !== 'all' && option.id !== 'expense') setFilter('All');
                   if (tutorialMode && option.id === 'expense') markTutorialAction('use-activity-filter');
                 }}
                 accessibilityRole="button"
@@ -262,20 +262,12 @@ export default function ActivityScreen() {
                     const isIncome = item.type === 'income';
                     const isAllocation = item.type === 'savingsAllocation';
                     const isPositive = isIncome || item.type === 'savingsWithdrawal' || item.type === 'goalClosure';
+                    const { title: displayTitle, subtitle: typeLabel, note: displayNote } = describeActivityRecord(item);
                     const iconName: SymbolViewProps['name'] = isIncome
                       ? { ios: 'arrow.down.left', android: 'south_west', web: 'south_west' }
                       : isAllocation
                       ? { ios: 'arrow.up.right', android: 'north_east', web: 'north_east' }
                       : { ios: 'arrow.uturn.backward', android: 'north_west', web: 'north_west' };
-                    const typeLabel = isExpense
-                      ? item.category ?? 'Expense'
-                      : isIncome
-                      ? `Income${item.description ? ` · ${item.description === 'Part-time work' ? 'Part-Time Work' : item.description}` : ''}`
-                      : isAllocation
-                      ? `Added Savings${item.goalName ? ` — ${item.goalName}` : ''}`
-                      : item.type === 'goalClosure'
-                      ? item.note || 'Deleted Goal Withdrawal'
-                      : `Withdrawal${item.goalName ? ` — ${item.goalName}` : ''}`;
                     const prefix = isExpense || isAllocation ? '−' : '+';
                     const amountColor = isPositive ? p.accent : isAllocation ? p.warning : p.text;
                     const expense = isExpense ? expenses.find((entry) => entry.id === item.recordId) : undefined;
@@ -297,12 +289,11 @@ export default function ActivityScreen() {
                         )}
                         <View style={{ flex: 1, gap: 2 }}>
                           <AppText variant="bodyMedium" weight="600" numberOfLines={1}>
-                            {item.title}
+                            {displayTitle}
                           </AppText>
                           <AppText variant="caption" color={p.textSecondary}>
                             {typeLabel}
-                            {item.goalName ? ` · ${item.goalName}` : ''}
-                            {item.reflection ? ` · ${item.reflection.toLowerCase()}` : ''}
+                            {isExpense && item.reflection ? ` · ${item.reflection.toLowerCase()}` : ''}
                           </AppText>
                         </View>
                         <AppText variant="bodyMedium" weight="600" color={amountColor} tabular>
@@ -310,9 +301,9 @@ export default function ActivityScreen() {
                         </AppText>
                       </View>
 
-                      {item.note ? (
+                      {displayNote ? (
                         <AppText variant="caption" color={p.textSecondary} style={{ marginLeft: 48 }}>
-                          {item.note}
+                          {displayNote}
                         </AppText>
                       ) : null}
 

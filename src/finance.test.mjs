@@ -19,6 +19,7 @@ import {
   currencyDigits,
   cycleStart,
   dailySpendTrend,
+  describeActivityRecord,
   formatMoney,
   generateBackupJSON,
   generateExpensesCSV,
@@ -1245,7 +1246,7 @@ test('builds one shared activity history for expenses, income, savings, and goal
     goals: [{ id: 7, name: 'Books' }],
     goalTransactions: [
       { id: 1, goalId: 7, kind: 'deposit', amountMinor: 10000, occurredAt: '2026-11-03T10:00:00.000Z', note: null },
-      { id: 2, goalId: 7, kind: 'withdrawal', amountMinor: 5000, occurredAt: '2026-11-03T09:00:00.000Z', note: null },
+      { id: 2, goalId: 7, kind: 'withdrawal', amountMinor: 5000, occurredAt: '2026-11-03T09:00:00.000Z', note: 'Unexpected medical co-pay' },
       { id: 3, goalId: 7, kind: 'withdrawal', amountMinor: 5000, occurredAt: '2026-11-03T08:00:00.000Z', note: 'Goal closed: Books' },
     ],
   });
@@ -1256,6 +1257,24 @@ test('builds one shared activity history for expenses, income, savings, and goal
   assert.equal(records.find((record) => record.type === 'income').amountMinor, 50000);
   assert.equal(records.find((record) => record.type === 'savingsAllocation').goalName, 'Books');
   assert.equal(records.find((record) => record.type === 'goalClosure').type, 'goalClosure');
+  assert.equal(records.find((record) => record.type === 'savingsAllocation').amountMinor, 10000);
+  assert.equal(records.find((record) => record.type === 'savingsWithdrawal').amountMinor, 5000);
+  assert.equal(records.find((record) => record.type === 'goalClosure').note, 'Goal closed: Books');
+  assert.deepEqual(describeActivityRecord(records.find((record) => record.type === 'savingsAllocation')), {
+    title: 'Added Savings',
+    subtitle: 'Goal · Books',
+    note: null,
+  });
+  assert.deepEqual(describeActivityRecord(records.find((record) => record.type === 'savingsWithdrawal')), {
+    title: 'Withdrawal',
+    subtitle: 'Goal · Books',
+    note: 'Unexpected medical co-pay',
+  });
+  assert.deepEqual(describeActivityRecord(records.find((record) => record.type === 'goalClosure')), {
+    title: 'Deleted Goal Refund',
+    subtitle: 'Goal · Books',
+    note: null,
+  });
   assert.equal(dailySpendTrend([{ amountMinor: 2000, occurredAt: '2026-11-03T12:00:00.000Z' }], '2026-11-03', '2026-11-03')[0].amountMinor, 2000);
 });
 

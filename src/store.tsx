@@ -2,7 +2,10 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { SQLiteDatabase, SQLiteProvider, useSQLiteContext } from 'expo-sqlite';
 import {
   applyGoalBalanceChange,
+  advanceMonthlyRollover,
   calculateBudgetSummary,
+  calculateCycleLedgerTotals,
+  calculateRolloverForAvailableBalance,
   calculateNoCycleSummary,
   cycleStart,
   generateBackupJSON,
@@ -11,8 +14,6 @@ import {
   normalizeTransactionDescription,
   nextCycleStart,
   reconcileGoalBalances,
-  sumReservedSavingsMinor,
-  sumExpenses,
   validateBackupPayload,
 } from '@/finance.mjs';
 import { detectBudgetAlertTransition } from '@/budget-alerts.mjs';
@@ -97,6 +98,8 @@ export type Preferences = {
   dailyCheckInEnabled: boolean;
   dailyCheckInHour: number;
   dailyCheckInMinute: number;
+  monthlyRolloverMinor: number;
+  monthlyRolloverCycleStart: string | null;
 };
 
 export const CATEGORIES: readonly Category[] = ['Food', 'Transport', 'Study', 'Social', 'Shopping', 'Other'] as const;
@@ -131,6 +134,8 @@ const DEFAULT_PREFERENCES: Preferences = {
   dailyCheckInEnabled: false,
   dailyCheckInHour: 20,
   dailyCheckInMinute: 0,
+  monthlyRolloverMinor: 0,
+  monthlyRolloverCycleStart: null,
 };
 
 type StoredBudgetPreferences = {
@@ -142,6 +147,8 @@ type StoredBudgetPreferences = {
   no_cycle_incomes_through_id: number;
   no_cycle_goal_transactions_through_id: number;
   monthly_effective_at: string | null;
+  monthly_rollover_minor: number;
+  monthly_rollover_cycle_start: string | null;
 };
 
 async function getTransactionIdCutoffs(db: SQLiteDatabase) {
@@ -163,15 +170,12 @@ async function calculateStoredAvailableBalance(
   now: Date,
   noCycleActive: boolean
 ) {
-  const [expenseRows, incomeRows, goals, goalTransactionRows] = await Promise.all([
+  const [expenseRows, incomeRows, goalTransactionRows] = await Promise.all([
     db.getAllAsync<{ id: number; amount_minor: number; occurred_at: string }>(
       'SELECT id, amount_minor, occurred_at FROM expenses'
     ),
     db.getAllAsync<{ id: number; amount_minor: number; source: string; occurred_at: string }>(
       'SELECT id, amount_minor, source, occurred_at FROM incomes'
-    ),
-    db.getAllAsync<{ id: number; deleted_at: string | null }>(
-      'SELECT id, deleted_at FROM goals'
     ),
     db.getAllAsync<{
       id: number;
@@ -225,25 +229,200 @@ async function calculateStoredAvailableBalance(
     };
   }
 
-  const activeGoals = goals.filter((goal) => goal.deleted_at === null);
-  const savedBalances = reconcileGoalBalances(activeGoals, goalTransactions);
-  const savingsReservedMinor = sumReservedSavingsMinor(savedBalances);
   const start = cycleStart(now, Math.min(28, Math.max(1, preferences.cycle_start_day)));
+  const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const totals = calculateCycleLedgerTotals({
+    cycleStartDate: start,
+    cycleEndDate: end,
+    expenses,
+    incomes,
+    goalTransactions,
+  });
   const summary = calculateBudgetSummary({
     allowanceMinor: preferences.allowance_minor,
+    rolloverMinor: preferences.monthly_rollover_minor,
     incomes,
     cycleStartDate: start,
     cycleThroughDate: now,
-    expenseMinor: sumExpenses(expenses, start, now),
-    savingsReservedMinor,
+    expenseMinor: totals.expenseMinor,
+    savingsActivityMinor: totals.savingsActivityMinor,
   });
   return {
-    availableMinor: summary.adjustedCycleBudgetMinor - summary.expenseMinor - summary.savingsReservedMinor,
+    availableMinor: summary.availableMinor,
     denominatorMinor: Math.max(0, summary.adjustedCycleBudgetMinor),
     mode: 'monthly_cycle' as const,
     episodeId: `monthly-${localDateKey(start)}`,
     periodLabel: `${start.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} cycle`,
   };
+}
+
+async function reconcileMonthlyRollover(db: SQLiteDatabase, now: Date) {
+  await db.withTransactionAsync(async () => {
+    const stored = await db.getFirstAsync<StoredBudgetPreferences>(
+      `SELECT allowance_minor, cycle_start_day, budgeting_mode,
+        no_cycle_opening_balance_minor, no_cycle_expenses_through_id,
+        no_cycle_incomes_through_id, no_cycle_goal_transactions_through_id,
+        monthly_effective_at, monthly_rollover_minor, monthly_rollover_cycle_start
+      FROM preferences WHERE id=1`
+    );
+    if (!stored) throw new Error('Budget preferences could not be loaded.');
+    const modeState = getBudgetModeState(
+      {
+        budgetingMode: stored.budgeting_mode === 'no_cycle' ? 'no_cycle' : 'monthly_cycle',
+        monthlyEffectiveAt: stored.monthly_effective_at,
+      },
+      now
+    );
+    if (modeState.activeMode === 'no_cycle') return;
+
+    const day = Math.min(28, Math.max(1, stored.cycle_start_day));
+    const currentStart = cycleStart(now, day);
+    const currentStartKey = localDateKey(currentStart);
+    const [expenseRows, incomeRows, goalRows] = await Promise.all([
+      db.getAllAsync<{ id: number; amount_minor: number; occurred_at: string }>(
+        'SELECT id, amount_minor, occurred_at FROM expenses'
+      ),
+      db.getAllAsync<{ id: number; amount_minor: number; occurred_at: string }>(
+        'SELECT id, amount_minor, occurred_at FROM incomes'
+      ),
+      db.getAllAsync<{
+        id: number;
+        kind: 'deposit' | 'withdrawal';
+        amount_minor: number;
+        occurred_at: string;
+      }>('SELECT id, kind, amount_minor, occurred_at FROM goal_transactions'),
+    ]);
+    const expenses = expenseRows.map((row) => ({
+      id: row.id,
+      amountMinor: row.amount_minor,
+      occurredAt: row.occurred_at,
+    }));
+    const incomes = incomeRows.map((row) => ({
+      id: row.id,
+      amountMinor: row.amount_minor,
+      occurredAt: row.occurred_at,
+    }));
+    const goalTransactions = goalRows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      amountMinor: row.amount_minor,
+      occurredAt: row.occurred_at,
+    }));
+
+    const scheduledActivation =
+      stored.monthly_effective_at !== null &&
+      Number.isFinite(Date.parse(stored.monthly_effective_at)) &&
+      Date.parse(stored.monthly_effective_at) <= now.getTime();
+    if (scheduledActivation) {
+      const noCycleBalance = await calculateStoredAvailableBalance(db, stored, now, true);
+      const totals = calculateCycleLedgerTotals({
+        cycleStartDate: currentStart,
+        cycleEndDate: new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
+        expenses,
+        incomes,
+        goalTransactions,
+      });
+      const rolloverMinor = calculateRolloverForAvailableBalance({
+        availableMinor: noCycleBalance.availableMinor,
+        cycleTotals: totals,
+        allowanceAlreadyIncluded: false,
+      });
+      await db.runAsync(
+        'UPDATE preferences SET monthly_rollover_minor=?, monthly_rollover_cycle_start=?, monthly_effective_at=NULL WHERE id=1',
+        rolloverMinor,
+        currentStartKey
+      );
+      return;
+    }
+
+    let cycleStartDate = stored.monthly_rollover_cycle_start;
+    let rolloverMinor = stored.monthly_rollover_minor;
+    if (!cycleStartDate) {
+      const earliest = await db.getFirstAsync<{ occurred_at: string | null }>(
+        `SELECT occurred_at FROM (
+          SELECT occurred_at FROM expenses
+          UNION ALL SELECT occurred_at FROM incomes
+          UNION ALL SELECT occurred_at FROM goal_transactions
+          UNION ALL SELECT created_at AS occurred_at FROM goals
+          UNION ALL SELECT created_at AS occurred_at FROM zero_spend_days
+        ) WHERE occurred_at IS NOT NULL ORDER BY occurred_at ASC LIMIT 1`
+      );
+      cycleStartDate = localDateKey(cycleStart(earliest?.occurred_at ?? now, day));
+      rolloverMinor = 0;
+    }
+
+    const storedStartKey = localDateKey(cycleStart(cycleStartDate, day));
+    if (storedStartKey > currentStartKey) {
+      cycleStartDate = currentStartKey;
+    } else if (storedStartKey < currentStartKey) {
+      const advanced = advanceMonthlyRollover({
+        rolloverMinor,
+        cycleStartDate: storedStartKey,
+        targetCycleStartDate: currentStart,
+        cycleStartDay: day,
+        allowanceMinor: stored.allowance_minor,
+        expenses,
+        incomes,
+        goalTransactions,
+      });
+      rolloverMinor = advanced.rolloverMinor;
+      cycleStartDate = advanced.cycleStartDate;
+    } else {
+      cycleStartDate = storedStartKey;
+    }
+
+    if (
+      cycleStartDate !== stored.monthly_rollover_cycle_start ||
+      rolloverMinor !== stored.monthly_rollover_minor
+    ) {
+      await db.runAsync(
+        'UPDATE preferences SET monthly_rollover_minor=?, monthly_rollover_cycle_start=? WHERE id=1',
+        rolloverMinor,
+        cycleStartDate
+      );
+    }
+  });
+}
+
+async function readCycleLedgerTotals(
+  db: SQLiteDatabase,
+  cycleStartDate: Date,
+  cycleEndDate: Date
+) {
+  const [expenseRows, incomeRows, goalRows] = await Promise.all([
+    db.getAllAsync<{ id: number; amount_minor: number; occurred_at: string }>(
+      'SELECT id, amount_minor, occurred_at FROM expenses'
+    ),
+    db.getAllAsync<{ id: number; amount_minor: number; occurred_at: string }>(
+      'SELECT id, amount_minor, occurred_at FROM incomes'
+    ),
+    db.getAllAsync<{
+      id: number;
+      kind: 'deposit' | 'withdrawal';
+      amount_minor: number;
+      occurred_at: string;
+    }>('SELECT id, kind, amount_minor, occurred_at FROM goal_transactions'),
+  ]);
+  return calculateCycleLedgerTotals({
+    cycleStartDate,
+    cycleEndDate,
+    expenses: expenseRows.map((row) => ({
+      id: row.id,
+      amountMinor: row.amount_minor,
+      occurredAt: row.occurred_at,
+    })),
+    incomes: incomeRows.map((row) => ({
+      id: row.id,
+      amountMinor: row.amount_minor,
+      occurredAt: row.occurred_at,
+    })),
+    goalTransactions: goalRows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      amountMinor: row.amount_minor,
+      occurredAt: row.occurred_at,
+    })),
+  });
 }
 
 async function readStoredBudgetSnapshot(db: SQLiteDatabase, now = new Date()) {
@@ -256,12 +435,14 @@ async function readStoredBudgetSnapshot(db: SQLiteDatabase, now = new Date()) {
     no_cycle_incomes_through_id: number;
     no_cycle_goal_transactions_through_id: number;
     monthly_effective_at: string | null;
+    monthly_rollover_minor: number;
+    monthly_rollover_cycle_start: string | null;
     currency: string;
   }>(`
     SELECT allowance_minor, cycle_start_day, budgeting_mode,
       no_cycle_opening_balance_minor, no_cycle_expenses_through_id,
       no_cycle_incomes_through_id, no_cycle_goal_transactions_through_id,
-      monthly_effective_at, currency
+      monthly_effective_at, monthly_rollover_minor, monthly_rollover_cycle_start, currency
     FROM preferences WHERE id=1
   `);
   if (!preferences) throw new Error('Budget preferences could not be loaded.');
@@ -698,6 +879,24 @@ export async function migrateDatabase(db: SQLiteDatabase) {
       `);
     });
   }
+
+  const v14Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v14Result?.user_version ?? 0) < 14) {
+    await db.withTransactionAsync(async () => {
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(preferences)');
+      const names = new Set(columns.map((column) => column.name));
+      if (!names.has('monthly_rollover_minor')) {
+        await db.execAsync('ALTER TABLE preferences ADD COLUMN monthly_rollover_minor INTEGER NOT NULL DEFAULT 0');
+      }
+      if (!names.has('monthly_rollover_cycle_start')) {
+        await db.execAsync('ALTER TABLE preferences ADD COLUMN monthly_rollover_cycle_start TEXT');
+      }
+      await db.execAsync(`
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (14, datetime('now'));
+        PRAGMA user_version = 14;
+      `);
+    });
+  }
 }
 
 export type ExpenseInput = Omit<Expense, 'id'>;
@@ -794,6 +993,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
+      await reconcileMonthlyRollover(db, new Date());
       const [pref, rows, incomeRows, goalRows, goalTxRows, budgetRows, zeroRows] = await Promise.all([
         db.getFirstAsync<{
           name: string;
@@ -816,6 +1016,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           daily_check_in_enabled?: number;
           daily_check_in_hour?: number;
           daily_check_in_minute?: number;
+          monthly_rollover_minor: number;
+          monthly_rollover_cycle_start: string | null;
         }>('SELECT * FROM preferences WHERE id = 1'),
         db.getAllAsync<{
           id: number;
@@ -883,6 +1085,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           dailyCheckInEnabled: Boolean(pref.daily_check_in_enabled),
           dailyCheckInHour: Math.min(23, Math.max(0, Number(pref.daily_check_in_hour ?? 20))),
           dailyCheckInMinute: Math.min(59, Math.max(0, Number(pref.daily_check_in_minute ?? 0))),
+          monthlyRolloverMinor: pref.monthly_rollover_minor,
+          monthlyRolloverCycleStart: pref.monthly_rollover_cycle_start,
         });
       }
       setExpenses(
@@ -949,6 +1153,17 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       setReady(true);
     });
   }, [refresh]);
+
+  useEffect(() => {
+    if (!ready || tutorialMode) return;
+    const resetAt = nextCycleStart(new Date(), preferences.cycleStartDay);
+    const timeout = setTimeout(() => {
+      void refresh().catch((refreshError) => {
+        setError(refreshError instanceof Error ? refreshError.message : 'Saved data could not be refreshed.');
+      });
+    }, Math.max(1, resetAt.getTime() - Date.now() + 1000));
+    return () => clearTimeout(timeout);
+  }, [ready, tutorialMode, preferences.cycleStartDay, refresh]);
 
   const loadNextBudgetAlert = useCallback(async (snapshot?: StoredBudgetSnapshot) => {
     const current = snapshot ?? await readStoredBudgetSnapshot(db);
@@ -1099,6 +1314,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
     await previousOperation;
     try {
       if (restoreInProgressRef.current) return await operation();
+      await reconcileMonthlyRollover(db, new Date());
       const before = await readStoredBudgetSnapshot(db);
       const monitor = await db.getFirstAsync<{ mode: string; episode_id: string }>(
         'SELECT mode, episode_id FROM budget_alert_monitor WHERE id=1'
@@ -1252,10 +1468,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           `SELECT allowance_minor, cycle_start_day, budgeting_mode,
             no_cycle_opening_balance_minor, no_cycle_expenses_through_id,
             no_cycle_incomes_through_id, no_cycle_goal_transactions_through_id,
-            monthly_effective_at
+            monthly_effective_at, monthly_rollover_minor, monthly_rollover_cycle_start
           FROM preferences WHERE id=1`
         );
         if (!stored) throw new Error('Preferences could not be loaded.');
+        next.monthlyRolloverMinor = stored.monthly_rollover_minor;
+        next.monthlyRolloverCycleStart = stored.monthly_rollover_cycle_start;
 
         const storedMode: BudgetingMode = stored.budgeting_mode === 'no_cycle' ? 'no_cycle' : 'monthly_cycle';
         const targetMode = patch.budgetingMode ?? storedMode;
@@ -1282,6 +1500,21 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           next.monthlyEffectiveAt = null;
         } else if (targetMode === 'monthly_cycle' && patch.budgetingMode === 'monthly_cycle') {
           next.monthlyEffectiveAt = null;
+          if (currentNoCycleActive) {
+            const balance = (await calculateStoredAvailableBalance(db, stored, now, true)).availableMinor;
+            const cycleStartDate = cycleStart(now, next.cycleStartDay);
+            const totals = await readCycleLedgerTotals(
+              db,
+              cycleStartDate,
+              new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+            );
+            next.monthlyRolloverMinor = calculateRolloverForAvailableBalance({
+              availableMinor: balance,
+              allowanceMinor: next.allowanceMinor,
+              cycleTotals: totals,
+            });
+            next.monthlyRolloverCycleStart = localDateKey(cycleStartDate);
+          }
         } else if (
           targetMode === 'monthly_cycle' &&
           next.monthlyEffectiveAt !== null &&
@@ -1295,7 +1528,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           `UPDATE preferences SET name=?, currency=?, allowance_minor=?, cycle_start_day=?,
             budgeting_mode=?, no_cycle_opening_balance_minor=?, no_cycle_expenses_through_id=?,
             no_cycle_incomes_through_id=?, no_cycle_goal_transactions_through_id=?,
-            monthly_effective_at=?, theme_mode=?, pacing_mode=?, onboarded=?,
+            monthly_effective_at=?, monthly_rollover_minor=?, monthly_rollover_cycle_start=?,
+            theme_mode=?, pacing_mode=?, onboarded=?,
             budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
             daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=? WHERE id=1`,
           next.name,
@@ -1308,6 +1542,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           next.noCycleIncomesThroughId,
           next.noCycleGoalTransactionsThroughId,
           next.monthlyEffectiveAt,
+          next.monthlyRolloverMinor,
+          next.monthlyRolloverCycleStart,
           next.themeMode,
           next.pacingMode,
           Number(next.onboarded),
@@ -1861,6 +2097,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         budgeting_mode='monthly_cycle', no_cycle_opening_balance_minor=0,
         no_cycle_expenses_through_id=0, no_cycle_incomes_through_id=0,
         no_cycle_goal_transactions_through_id=0, monthly_effective_at=NULL,
+        monthly_rollover_minor=0, monthly_rollover_cycle_start=NULL,
         pacing_mode='adaptive', onboarded=0, tutorial_status='not_started',
         tutorial_step=1 WHERE id=1`);
     });
@@ -1988,6 +2225,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           no_cycle_incomes_through_id: preferences.noCycleIncomesThroughId,
           no_cycle_goal_transactions_through_id: preferences.noCycleGoalTransactionsThroughId,
           monthly_effective_at: preferences.monthlyEffectiveAt,
+          monthly_rollover_minor: preferences.monthlyRolloverMinor,
+          monthly_rollover_cycle_start: preferences.monthlyRolloverCycleStart,
         },
         new Date(),
         currentNoCycleActive
@@ -2000,7 +2239,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
               `UPDATE preferences SET name=?, currency=?, allowance_minor=?, cycle_start_day=?,
                 budgeting_mode=?, no_cycle_opening_balance_minor=?, no_cycle_expenses_through_id=?,
                 no_cycle_incomes_through_id=?, no_cycle_goal_transactions_through_id=?,
-                monthly_effective_at=?, theme_mode=?, pacing_mode=?, onboarded=?,
+                monthly_effective_at=?, monthly_rollover_minor=?, monthly_rollover_cycle_start=?,
+                theme_mode=?, pacing_mode=?, onboarded=?,
                 budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
                 daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=? WHERE id=1`,
               source.preferences.name || '',
@@ -2015,6 +2255,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
               source.preferences.monthlyEffectiveAt !== undefined
                 ? source.preferences.monthlyEffectiveAt
                 : preferences.monthlyEffectiveAt,
+              source.preferences.monthlyRolloverMinor ?? 0,
+              source.preferences.monthlyRolloverCycleStart ?? null,
               source.preferences.themeMode || 'system',
               source.preferences.pacingMode || 'adaptive',
               Number(source.preferences.onboarded) || 0,

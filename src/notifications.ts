@@ -3,6 +3,7 @@ import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { router } from 'expo-router';
 import { formatMoney } from '@/finance.mjs';
+import { reconcileDailyCheckInSchedule } from './daily-check-in.mjs';
 
 export const BUDGET_CHANNEL_ID = 'pocketpal-budget-alerts';
 export const CHECK_IN_CHANNEL_ID = 'pocketpal-daily-check-in';
@@ -68,23 +69,21 @@ export async function reconcileDailyCheckInNotification(
 ) {
   if (Platform.OS !== 'android') return;
   await configureNotificationChannels();
-  await Notifications.cancelScheduledNotificationAsync(DAILY_NOTIFICATION_IDENTIFIER).catch(() => undefined);
-  if (!enabled || alreadyCompleteToday) return;
-  const permission = await Notifications.getPermissionsAsync();
-  if (permission.status !== 'granted') return;
-  await Notifications.scheduleNotificationAsync({
+  await reconcileDailyCheckInSchedule({
+    enabled,
+    hour,
+    minute,
+    alreadyCompleteToday,
     identifier: DAILY_NOTIFICATION_IDENTIFIER,
-    content: {
-      title: 'Time for your PocketPal check-in!',
-      body: 'Record today spending or mark a Zero-Spend Day to keep your financial habits on track.',
-      data: { url: '/add', kind: 'daily-check-in' },
-      sound: 'default',
-    },
-    trigger: {
-      type: Notifications.SchedulableTriggerInputTypes.DAILY,
-      hour,
-      minute,
-      channelId: CHECK_IN_CHANNEL_ID,
+    channelId: CHECK_IN_CHANNEL_ID,
+    triggerType: Notifications.SchedulableTriggerInputTypes.DAILY,
+    notifications: {
+      getAllScheduledNotificationsAsync: () => Notifications.getAllScheduledNotificationsAsync(),
+      getPermissionsAsync: () => Notifications.getPermissionsAsync(),
+      cancelScheduledNotificationAsync: (identifier: string) =>
+        Notifications.cancelScheduledNotificationAsync(identifier),
+      scheduleNotificationAsync: (request: Notifications.NotificationRequestInput) =>
+        Notifications.scheduleNotificationAsync(request),
     },
   });
 }
