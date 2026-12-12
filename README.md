@@ -111,6 +111,10 @@ The restore screen validates the JSON, previews record counts, and asks before r
 
 Database replacement operations run in a SQLite transaction. The app also keeps an in-memory pre-restore snapshot for its application-level recovery path. As with any local database, process termination or device/storage failure cannot be treated as a guaranteed rollback.
 
+### Synthetic presentation backup
+
+[`demo-backups/presentation-demo-backup.json`](./demo-backups/presentation-demo-backup.json) is a fictional INR student ledger for demonstrations and testing. Its date range is **October 20, 2026 through December 6, 2026** (**48 consecutive calendar days**, crossing month boundaries). It contains **115 qualifying income and expense transactions**: 104 expenses and 11 income records. Daily transaction counts range from **2 to 4**; **every date has at least two** actual income or expense records. The dataset includes Allowance, Scholarship, Part-time work, Freelance, Other, and a custom Design award income source. These figures are validated by the backup test suite and the dataset can be regenerated with `node demo-backups/build_presentation_backup.mjs`. No zero-spend records are claimed for this dataset.
+
 ### CSV export
 
 CSV is **expense reporting/export only**. There is no CSV import and CSV is not a full application backup. The columns, in order, are:

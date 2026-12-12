@@ -1,64 +1,48 @@
 # PocketPal Synthetic Presentation Backup
 
-This file is a synthetic presentation dataset. It contains fictional data for demonstration only and must not be treated as real financial information.
+`presentation-demo-backup.json` contains fictional student financial data for demonstration and testing only. It must not be treated as real financial information.
 
-## Persona
+## Persona and budget
 
-The fictional persona is **Ishaan**, a college student in India using INR.
+The fictional persona is **Ishaan**, a college student in India using INR. The backup uses **Monthly Cycle**, a ₹12,000 monthly allowance, a cycle start day of 1, and adaptive pacing. Its stored rollover for the December cycle is calculated from the October and November transaction ledgers with PocketPal's `advanceMonthlyRollover()` helper.
 
-## Coverage
+## Required transaction coverage
 
 - Date range: **October 20, 2026 through December 6, 2026**
-- Calendar span: **47 days**, crossing a month boundary
-- Budgeting mode: **Monthly Cycle**
-- Monthly allowance: **₹12,000**
-- Cycle reset day: **1st**
-- Daily pacing: **Adaptive**
-- Zero-spend days: **15**
+- Consecutive calendar days: **48**
+- Qualifying income and expense transactions: **115** (104 expenses and 11 income records)
+- Minimum and maximum qualifying transactions per date: **2 and 4**
+- Every calendar date has at least two actual income or expense transactions.
+- The distribution is 31 dates with 2, 15 dates with 3, and 2 dates with 4 transactions.
+- Income sources represented: Allowance, Scholarship, Part-time work, Freelance, Other, and the custom source Design award.
+- Zero-spend records: **0**; every date has financial activity, so no zero-spend day is claimed.
 
 ## Financial totals
 
-All totals below are calculated from the backup records and use PocketPal minor units internally.
+Totals use PocketPal's integer minor units and financial helpers. They cover all expenses and income across the dataset dates; the current-cycle values describe December's Monthly Cycle.
 
 | Item | INR |
 |---|---:|
-| Expenses | ₹7,850 |
-| Income | ₹37,500 |
+| Expenses across the dataset | ₹16,284 |
+| Income records across the dataset | ₹15,850 |
 | Savings allocations | ₹5,400 |
 | Savings withdrawals | ₹1,100 |
 | Net savings reserved | ₹4,300 |
-| Available balance | ₹37,350 |
+| December opening funds (₹12,000 allowance + ₹17,300 rollover + ₹3,850 eligible income) | ₹33,150 |
+| December available balance through the last dataset date | ₹31,266 |
 
 Category expenses:
 
 | Category | INR |
 |---|---:|
-| Food | ₹2,150 |
-| Transport | ₹705 |
-| Study | ₹2,170 |
-| Social | ₹1,530 |
-| Shopping | ₹870 |
-| Other | ₹425 |
+| Food | ₹3,294 |
+| Transport | ₹1,216 |
+| Study | ₹2,093 |
+| Social | ₹3,469 |
+| Shopping | ₹3,931 |
+| Other | ₹2,281 |
 
-Active savings goals:
-
-| Goal | Target | Remaining balance |
-|---|---:|---:|
-| Emergency cushion | ₹5,000 | ₹2,100 |
-| College trip | ₹3,000 | ₹1,400 |
-| Laptop charger | ₹1,500 | ₹800 |
-| Course bundle | ₹1,000 | ₹0, closed |
-
-## Record counts
-
-- Expenses: **26**
-- Income records: **6**
-- Savings goals: **4**
-- Savings ledger entries: **10**
-- Category budgets: **6**
-- Zero-spend days: **15**
-
-The backup includes different expense categories, weekdays and weekends, low and high spending days, two allowance deposits, a family top-up, part-time income, freelance income, active goals, a completed/closed goal, savings allocations, and a valid withdrawal.
+The backup also contains four savings goals, ten savings ledger entries (including a withdrawal and deleted-goal refund), six category budgets, and notification/reminder preferences. Savings allocations and withdrawals do not count toward the 114 income/expense requirement. No zero-spend records are fabricated.
 
 ## Import instructions
 
@@ -69,19 +53,17 @@ The backup includes different expense categories, weekdays and weekends, low and
 5. Paste the complete contents of `presentation-demo-backup.json`.
 6. Select **Validate Backup**, review the preview, and confirm **Replace Data**.
 
-PocketPal replaces the local database only after validation and confirmation.
+Restore replaces the local application collections after confirmation; back up any data you want to keep first. The backup is synthetic.
 
 ## Validation
 
-The backup was validated with PocketPal's `validateBackupPayload()` implementation and loaded into an isolated in-memory SQLite database for a round-trip integrity check.
+The builder validates the generated payload with PocketPal's `validateBackupPayload()` implementation and enforces the minimum date coverage and per-day transaction count. The backup test also verifies unique IDs and transaction contents, all five income sources, a separate in-memory SQLite restore, full record and preference preservation, production finance-helper reconciliation, and export of the restored database.
 
-The isolated database retained:
+Run the targeted checks from the repository root:
 
-- 26 expenses and the exact ₹7,850 expense total
-- 6 income records and the exact ₹37,500 income total
-- 4 goals and reconciled ledger balances
-- 10 savings ledger entries
-- 15 valid zero-spend dates
-- 6 category budgets
+```sh
+node demo-backups/build_presentation_backup.mjs
+node --test src/backup.test.mjs
+```
 
-Export and restore behavior is covered by the targeted tests in [backup.test.mjs](../src/backup.test.mjs). The complete test suite passed with 80 tests.
+These checks use an isolated in-memory SQLite database and do not touch production user data. CSV is expense reporting only; there is no CSV import.
