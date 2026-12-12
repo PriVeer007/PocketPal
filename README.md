@@ -1,5 +1,7 @@
 # PocketPal
 
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/priveer007/pocketpal?utm_source=readme&utm_medium=badge)
+
 **A Behavioural Approach to Student Budget Management**
 
 PocketPal is an offline-first personal budgeting app for students. It helps people understand where limited or irregular funds go, keep income and spending records, plan around an allowance cycle, and set money aside toward savings goals.
@@ -50,7 +52,6 @@ Versions below are the versions declared in `package.json`.
 
 ## Application architecture
 
-[![Architecture diagram of priveer007/pocketpal](https://gitdiagram.com/priveer007/pocketpal/diagram.png)](https://gitdiagram.com/priveer007/pocketpal?utm_source=readme&utm_medium=picture)
 
 ### Navigation
 
