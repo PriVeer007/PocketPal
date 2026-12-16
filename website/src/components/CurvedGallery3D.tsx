@@ -29,15 +29,15 @@ const SLIDES: GallerySlide[] = [
   },
   {
     id: 'flexible-cycles',
-    label: 'v1.6.23 · Monthly Rollover',
-    subtitle: 'Carry closing balances forward & stay ahead with 20%, 10%, 0% alerts',
+    label: 'v1.7.2 · Glassmorphic UI',
+    subtitle: 'Light & AMOLED Dark themes with sound effects & haptic feedback',
     cardSpec: {
-      eyebrow: 'NEW IN v1.6.23',
-      title: 'Monthly Rollover & Alerts',
-      metric: 'Rollover + Guardrails',
+      eyebrow: 'NEW IN v1.7.2',
+      title: 'Glassmorphic & AMOLED',
+      metric: 'Light + True Black',
       caption:
-        'Carry your Monthly Cycle closing balance forward automatically, paired with 20%, 10%, and 0% budget guardrails.',
-      bullets: ['Monthly cycle rollover', 'UI refactor & animations', 'Cycle & flexible modes'],
+        'Complete Glassmorphic UI paired with enhanced transitions, sound effects, and tactile haptic feedback.',
+      bullets: ['Light & AMOLED Dark themes', 'Reworked Insights & Styles', 'Redesigned Settings cards'],
       dark: false,
     },
   },
@@ -49,15 +49,15 @@ const SLIDES: GallerySlide[] = [
   },
   {
     id: 'optional-logs',
-    label: 'Tutorial Mode · 43 Steps',
-    subtitle: '43-step guided walkthrough on isolated demo data',
+    label: 'Quick Tour · 6 Steps',
+    subtitle: '6-step interactive Quick Tour on isolated demo data',
     cardSpec: {
-      eyebrow: '43-STEP WALKTHROUGH',
-      title: 'Interactive Tutorial',
+      eyebrow: '6-STOP QUICK TOUR',
+      title: 'Interactive Quick Tour',
       metric: 'Safe Demo Mode',
       caption:
-        'Learn every screen with interactive spotlights while your real financial records stay untouched.',
-      bullets: ['43 guided steps', 'Isolated demo ledger', 'Restart anytime'],
+        'Learn the core screens in 6 focused steps with interactive spotlights while your real records stay untouched.',
+      bullets: ['6 guided stops', 'Isolated demo ledger', 'Restart anytime'],
       dark: true,
     },
   },
@@ -162,7 +162,7 @@ function createCardTexture(spec: NonNullable<GallerySlide['cardSpec']>): THREE.C
 
   ctx.fillStyle = muted;
   ctx.font = '500 26px "JetBrains Mono", monospace';
-  ctx.fillText('POCKETPAL · ANDROID v1.6.23', 64, 1210);
+  ctx.fillText('POCKETPAL · ANDROID v1.7.2', 64, 1210);
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -573,7 +573,7 @@ export function CurvedGallery3D() {
                 style={{ width: '100%', height: '100%', display: 'block' }}
                 camera={{ position: [0, 0, 5.4], fov: 44 }}
                 gl={{ antialias: true, alpha: true }}
-                aria-label="3D swirling ribbon gallery of PocketPal app screens and v1.6.23 features"
+                aria-label="3D swirling ribbon gallery of PocketPal app screens and v1.7.2 features"
               >
                 <SwirlRibbonScene
                   targetProgress={targetProgress}

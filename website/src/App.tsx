@@ -100,7 +100,7 @@ export default function App() {
             >
               <div className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold tracking-wide text-forest shadow-xs">
                 <span className="h-1.5 w-1.5 rounded-full bg-mint" aria-hidden="true" />
-                <span>Android {LINKS.version} · UI Refactor, Animations &amp; Monthly Rollover</span>
+                <span>Android {LINKS.version} · Glassmorphic UI, AMOLED Dark &amp; Reworked Insights</span>
               </div>
 
               <h1 className="mt-6 text-balance text-4xl font-bold tracking-[-0.03em] text-ink sm:text-5xl lg:text-[3.5rem] lg:leading-[1.05]">
@@ -126,6 +126,12 @@ export default function App() {
                   <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Download {LINKS.apkName} ({LINKS.apkSize})</span>
                 </motion.a>
+                <a
+                  href="#whats-new"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-forest/30 bg-mint-soft/60 px-5 py-3.5 text-sm font-semibold text-forest transition-colors hover:bg-mint-soft"
+                >
+                  <span>Try On Web</span>
+                </a>
                 <a
                   href={LINKS.repo}
                   target="_blank"
@@ -272,7 +278,7 @@ export default function App() {
                       On-Device SQLite Vault
                     </h3>
                     <p className="mt-1 text-xs leading-relaxed text-ink-muted">
-                      Faceted crystal core enclosed in a wireframe cage—zero
+                      Armored on-device safe with a rotating brass locking wheel—zero
                       cloud sync and zero bank logins.
                     </p>
                   </div>
@@ -458,7 +464,7 @@ export default function App() {
               </AnimatePresence>
             </div>
 
-            {/* v1.6.23 Feature Breakdown */}
+            {/* v1.7.2 Feature Breakdown */}
             <Reveal delay={0.08}>
               <div className="mt-8 rounded-2xl border border-forest/25 bg-mint-soft/30 p-6 sm:p-7">
                 <div className="flex flex-wrap items-center justify-between gap-2">

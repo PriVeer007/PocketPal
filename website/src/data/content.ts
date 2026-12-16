@@ -1,13 +1,13 @@
 export const LINKS = {
   repo: 'https://github.com/PriVeer007/PocketPal',
-  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/1.6.23',
+  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/v1.7.2',
   apkDownload:
-    'https://github.com/PriVeer007/PocketPal/releases/download/1.6.23/PocketPal__.apk',
+    'https://github.com/PriVeer007/PocketPal/releases/download/v1.7.2/PocketPal%2B.apk',
   feedbackForm:
     'https://docs.google.com/forms/d/e/1FAIpQLScaCpfu5523qb_Ck7kdXsqP-pq45AMBB8uyY7_C578hS3HqrQ/viewform?usp=dialog',
-  version: 'v1.6.23',
-  apkName: 'PocketPal__.apk',
-  apkSize: '157.8 MB',
+  version: 'v1.7.2',
+  apkName: 'PocketPal+.apk',
+  apkSize: '151.0 MB',
 } as const;
 
 export interface NavItem {
@@ -16,7 +16,7 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { label: "What's New", href: '#whats-new' },
+  { label: 'Try On Web', href: '#whats-new' },
   { label: 'Pacing Lab', href: '#pacing-lab' },
   { label: '3D Showcase', href: '#showcase' },
   { label: 'Install', href: '#install' },
@@ -32,27 +32,27 @@ export interface HighlightItem {
 export const HIGHLIGHTS: HighlightItem[] = [
   {
     number: '01',
-    title: 'UI Refactor & Smooth Animations',
+    title: 'Glassmorphic UI & AMOLED Dark',
     description:
-      'Refactored layouts, spacing, alignment, and visual hierarchy across screens with smoother transitions and dynamic UI interactions.',
+      'A complete Glassmorphic UI with frosted surfaces across Light and true-black AMOLED Dark themes.',
   },
   {
     number: '02',
-    title: 'Monthly Cycle Rollover',
+    title: 'Animations, Sound & Haptics',
     description:
-      'Carry a Monthly Cycle closing balance forward as rollover, with eligible income received during a cycle included in available funds.',
+      'Enhanced animations, smoother transitions, subtle UI sound effects, and tactile haptic feedback.',
   },
   {
     number: '03',
-    title: 'Offline Alerts & 43-Step Tutorial',
+    title: 'Reworked Insights & Spending Style',
     description:
-      'Local Android budget notifications, 20%/10%/0% popup guardrails, and an interactive 43-step walkthrough using isolated demo data.',
+      'Improved spending analytics paired with flexible Spending Style classification and Monthly Cycle rollover.',
   },
   {
     number: '04',
-    title: '100% Offline SQLite',
+    title: 'Redesigned Settings, Tutorial & About',
     description:
-      'No bank logins, no cloud accounts, and no telemetry. Export CSV spreadsheets or full JSON backups anytime.',
+      'Responsive card layouts with clearer visual hierarchy, tighter tutorial integration, and a refreshed About section.',
   },
 ];
 
@@ -65,8 +65,8 @@ export interface InstallStep {
 export const INSTALL_STEPS: InstallStep[] = [
   {
     step: '01',
-    title: 'Download PocketPal__.apk',
-    detail: 'Grab the verified v1.6.23 Android build (157.8 MB) directly from GitHub Releases.',
+    title: 'Download PocketPal+.apk',
+    detail: 'Grab the verified v1.7.2 Android build (151.0 MB) directly from GitHub Releases.',
   },
   {
     step: '02',
@@ -81,7 +81,7 @@ export const INSTALL_STEPS: InstallStep[] = [
   {
     step: '04',
     title: 'Follow Tutorial or Start Offline',
-    detail: 'Pick your currency, try the 43-step interactive tutorial with demo data, or start tracking offline.',
+    detail: 'Pick your currency, try the 6-step Quick Tour with demo data, or start tracking offline.',
   },
 ];
 
@@ -107,6 +107,18 @@ export interface ChangelogEntry {
 }
 
 export const CHANGELOG: ChangelogEntry[] = [
+  {
+    version: 'v1.7.2',
+    date: 'Dec 16, 2026',
+    title: 'Glassmorphic UI, AMOLED Dark & Reworked Insights',
+    notes: [
+      'Implemented a complete Glassmorphic UI with Light and AMOLED Dark themes.',
+      'Enhanced animations, transitions, sound effects and haptic feedback.',
+      'Reworked Insights with improved spending analytics and flexible Spending Style classification.',
+      'Redesigned Settings with responsive card layouts and improved visual hierarchy.',
+      'Improved tutorial integration (streamlined 6-step Quick Tour) and About section.',
+    ],
+  },
   {
     version: 'v1.6.23',
     date: 'Dec 12, 2026',
@@ -161,32 +173,32 @@ export interface ReleaseFeatureSpotlight {
 export const LATEST_RELEASE_FEATURES: ReleaseFeatureSpotlight[] = [
   {
     number: '01',
-    tag: 'UI Refactor',
-    title: 'Cleaner Layouts & Visual Hierarchy',
+    tag: 'Glassmorphism',
+    title: 'Light & AMOLED Dark Themes',
     points: [
-      'Refactored UI for a cleaner, more consistent appearance',
-      'Improved spacing, alignment & visual hierarchy',
-      'Visual consistency across all application screens',
+      'Complete Glassmorphic UI across all screens',
+      'True-black AMOLED Dark & crisp Light themes',
+      'Redesigned Settings with responsive card layouts',
     ],
   },
   {
     number: '02',
-    tag: 'Animations',
-    title: 'Smoother Transitions & Interactions',
+    tag: 'Tactile UX',
+    title: 'Animations, Sound & Haptics',
     points: [
-      'Added animations & transitions for dynamic interactions',
-      'Updated interface components for a smoother UX',
-      'More polished, modern presentation & usability',
+      'Enhanced screen transitions & micro-animations',
+      'Subtle UI sound effects & haptic feedback',
+      'Improved tutorial integration & About section',
     ],
   },
   {
     number: '03',
-    tag: 'Monthly Rollover',
-    title: 'Carry Closing Balances Forward',
+    tag: 'Insights v2',
+    title: 'Analytics & Spending Style',
     points: [
-      'Monthly Cycle closing balance carries forward as rollover',
-      'Eligible cycle income included in available funds',
-      'Reversible cycle switching with preserved history',
+      'Reworked Insights with richer spending analytics',
+      'Flexible Spending Style classification',
+      'Monthly Cycle rollover & 20%/10%/0% guardrails',
     ],
   },
 ];
@@ -228,14 +240,14 @@ export interface FaqItem {
 
 export const FAQS: FaqItem[] = [
   {
-    question: 'What changed in v1.6.23 (PocketPal__.apk)?',
+    question: 'What changed in v1.7.2 (PocketPal+.apk)?',
     answer:
-      'v1.6.23 delivers a full UI refactor for cleaner layouts, spacing, and visual hierarchy, adds smoother animations and screen transitions, and introduces Monthly Cycle rollover so closing balances carry forward.',
+      'v1.7.2 introduces a complete Glassmorphic UI with Light and AMOLED Dark themes, enhanced animations, sound effects and haptic feedback, reworked Insights with flexible Spending Style classification, redesigned responsive Settings cards, and improved tutorial integration and About section.',
   },
   {
-    question: 'Does the 43-step tutorial overwrite my real transactions?',
+    question: 'Does the 6-step Quick Tour overwrite my real transactions?',
     answer:
-      'No. Tutorial mode runs on isolated demo data so your actual balances, expenses, and savings goals stay completely protected—you can even restart it anytime from settings.',
+      'No. The 6-step Quick Tour runs on isolated demo data so your actual balances, expenses, and savings goals stay completely protected—you can restart it anytime from settings.',
   },
   {
     question: 'Does PocketPal require a bank login or account?',
