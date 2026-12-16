@@ -166,8 +166,7 @@ Credits **Team PocketPal**, with **Raj Tivari** for frontend and **Prithvi Veere
 
 ## Project Website
 
-Implemented portability consists of JSON backup/restore and expense-only CSV export. CSV import, automatic backups, accounts, cloud synchronization, bank connections, and shared budgets are not implemented. They are possible future improvements, not current features. JSON exports are not encrypted by the app.
-Cloud synchronisation, bank connections, cross-device accounts, and shared household/student budgets are not currently implemented. These are possible future directions, not current features. They may not be implemented due to our offline-first principle, but can be discussed in the future.
+https://priveer007.github.io/PocketPal/
 
 ## Feedback
 
