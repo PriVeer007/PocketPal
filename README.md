@@ -1,5 +1,7 @@
 # PocketPal
 
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/priveer007/pocketpal?utm_source=readme&utm_medium=badge)
+
 PocketPal is an offline-first student budgeting application that brings everyday income, expenses, category budgets, allowance cycles, savings goals, and financial insights into one local experience.
 [![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/priveer007/pocketpal?utm_source=readme&utm_medium=badge)
 
