@@ -301,7 +301,7 @@ export default function App() {
         <section id="install" className="border-b border-border-subtle bg-surface py-16 sm:py-24">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <div className="grid gap-12 lg:grid-cols-12">
-              <div className="lg:col-span-7">
+              <div className="min-w-0 lg:col-span-7">
                 <Reveal>
                   <p className="text-xs font-bold tracking-[0.14em] text-forest uppercase">
                     Interactive Install Guide
@@ -347,8 +347,8 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="lg:col-span-5">
-                <Reveal delay={0.08} className="rounded-2xl border border-border-subtle bg-paper p-6 sm:p-7">
+              <div className="min-w-0 lg:col-span-5">
+                <Reveal delay={0.08} className="rounded-2xl border border-border-subtle bg-paper p-5 sm:p-7">
                   <div className="flex items-center gap-2 text-forest">
                     <Cpu className="h-4 w-4" aria-hidden="true" />
                     <span className="font-mono text-xs font-bold uppercase">
@@ -397,7 +397,7 @@ export default function App() {
           <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
             <Reveal>
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
-                <div>
+                <div className="min-w-0">
                   <p className="text-xs font-bold tracking-[0.14em] text-forest uppercase">
                     Release History
                   </p>
@@ -409,7 +409,7 @@ export default function App() {
                 <div
                   role="tablist"
                   aria-label="Release versions"
-                  className="inline-flex rounded-xl border border-border-subtle bg-surface p-1"
+                  className="no-scrollbar flex w-full max-w-full items-center gap-1 overflow-x-auto rounded-xl border border-border-subtle bg-surface p-1 sm:w-auto sm:shrink-0"
                 >
                   {CHANGELOG.map((rel, idx) => (
                     <button
@@ -418,7 +418,7 @@ export default function App() {
                       role="tab"
                       aria-selected={activeReleaseIdx === idx}
                       onClick={() => setActiveReleaseIdx(idx)}
-                      className={`rounded-lg px-3.5 py-1.5 font-mono text-xs font-semibold transition-colors ${
+                      className={`shrink-0 whitespace-nowrap rounded-lg px-3.5 py-1.5 font-mono text-xs font-semibold transition-colors ${
                         activeReleaseIdx === idx
                           ? 'bg-forest text-white'
                           : 'text-ink-muted hover:text-ink'

@@ -208,7 +208,7 @@ export function ReleaseLab() {
               <div
                 role="tablist"
                 aria-label="PocketPal v1.7.2 web preview screens"
-                className={`inline-flex rounded-xl border p-1 ${glassSubtle}`}
+                className={`no-scrollbar flex max-w-full items-center gap-1 overflow-x-auto rounded-xl border p-1 ${glassSubtle}`}
               >
                 {(
                   [
@@ -228,7 +228,7 @@ export function ReleaseLab() {
                         setActiveTab(id);
                         triggerFeedback(520);
                       }}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-all ${
+                      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-xs font-semibold transition-all sm:px-3.5 ${
                         active
                           ? 'bg-forest text-white shadow-sm'
                           : isDark
