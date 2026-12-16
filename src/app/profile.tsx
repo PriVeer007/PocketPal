@@ -11,7 +11,6 @@ import {
   useAccentForeground,
   usePalette,
 } from "@/components/app-ui";
-import { hapticFinancialSuccess } from "@/components/motion";
 import { Spacing } from "@/constants/theme";
 import {
   currencyDigits,
@@ -23,20 +22,26 @@ import {
 } from "@/finance.mjs";
 import {
   getNotificationPermissionStatus,
+  getExactAlarmPermissionStatus,
   reconcileDailyCheckInNotification,
   requestNotificationPermission,
+  requestExactAlarmPermission,
 } from "@/notifications";
 import { CATEGORIES, Category, useFinance } from "@/store";
 import { markTutorialAction } from "@/tutorial-state-machine.mjs";
+import { playPocketPalSound, stopPocketPalSound } from "@/fx/sound-manager";
+import { startHoldHaptic, stopHoldHaptic, triggerHaptic } from "@/fx/haptics-manager";
 import DateTimePicker, {
   DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
-import { router } from "expo-router";
-import { SymbolView } from "expo-symbols";
-import { useEffect, useRef, useState } from "react";
+import { router, type RelativePathString } from "expo-router";
+import { SymbolView, type AndroidSymbol, type SFSymbol } from "expo-symbols";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
+  AppState,
   Linking,
+  PanResponder,
   Platform,
   Pressable,
   Share,
@@ -44,14 +49,103 @@ import {
   Switch,
   TextInput,
   View,
+  useWindowDimensions,
 } from "react-native";
+
+function DraggableVolumeSlider({
+  value,
+  soundEnabled,
+  p,
+  onCommit,
+}: {
+  value: number;
+  soundEnabled: boolean;
+  p: ReturnType<typeof usePalette>;
+  onCommit: (volume: number) => void;
+}) {
+  const [draftVolume, setDraftVolume] = useState(value);
+  const [trackWidth, setTrackWidth] = useState(1);
+
+  const updateFromX = useCallback((x: number) => {
+    const width = Math.max(1, trackWidth);
+    const volume = Math.round(Math.min(1, Math.max(0, x / width)) * 100) / 100;
+    setDraftVolume(volume);
+  }, [trackWidth]);
+
+  const responder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => true,
+        onPanResponderGrant: (event) => updateFromX(event.nativeEvent.locationX),
+        onPanResponderMove: (event) => updateFromX(event.nativeEvent.locationX),
+        onPanResponderRelease: () => onCommit(draftVolume),
+        onPanResponderTerminate: () => onCommit(draftVolume),
+      }),
+    [draftVolume, onCommit, updateFromX],
+  );
+
+  return (
+    <View
+      {...responder.panHandlers}
+      onLayout={(event) => {
+        setTrackWidth(event.nativeEvent.layout.width);
+      }}
+      accessibilityRole="adjustable"
+      accessibilityLabel="Sound volume"
+      accessibilityValue={{
+        min: 0,
+        max: 100,
+        now: Math.round(draftVolume * 100),
+        text: `${Math.round(draftVolume * 100)} percent`,
+      }}
+      style={styles.volumeTrackTouch}
+    >
+      <View style={[styles.volumeTrack, { backgroundColor: p.backgroundSelected }]}>
+        <View
+          style={[
+            styles.volumeFill,
+            {
+              width: `${Math.round(draftVolume * 100)}%`,
+              backgroundColor: p.accent,
+            },
+          ]}
+        />
+        <View
+          pointerEvents="none"
+          style={[
+            styles.volumeThumb,
+            {
+              left: `${Math.round(draftVolume * 100)}%`,
+              backgroundColor: p.accent,
+              borderColor: p.backgroundElement,
+              opacity: soundEnabled ? 1 : 0.45,
+              marginLeft: -10,
+            },
+          ]}
+        />
+      </View>
+    </View>
+  );
+}
 
 function formatMinorToInput(minor: number, currency: string) {
   const digits = currencyDigits(currency);
   return (minor / 10 ** digits).toFixed(digits);
 }
 
-export default function ProfileScreen() {
+export type SettingsCategory =
+  | "budget-spending-mode"
+  | "alerts"
+  | "appearance"
+  | "data"
+  | "about";
+
+export default function ProfileScreen({
+  category,
+}: {
+  category?: SettingsCategory;
+} = {}) {
   const p = usePalette();
   const onAccent = useAccentForeground();
   const [now, setNow] = useState(() => new Date());
@@ -105,6 +199,16 @@ export default function ProfileScreen() {
   const [error, setError] = useState("");
   const tutorialStartingRef = useRef(false);
 
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state !== "active") stopHoldHaptic();
+    });
+    return () => {
+      stopHoldHaptic();
+      subscription.remove();
+    };
+  }, []);
+
   const exportCSV = async () => {
     if (tutorialMode) {
       setNotice(
@@ -145,6 +249,11 @@ export default function ProfileScreen() {
         title: "PocketPal SQLite Backup",
         message: backup,
       });
+      playPocketPalSound(
+        "backup_complete",
+        preferences.soundEffectsEnabled,
+        preferences.soundVolume,
+      );
       setNotice("Database backup ready to save.");
     } catch {
       setError("Could not generate backup file.");
@@ -184,7 +293,7 @@ export default function ProfileScreen() {
     try {
       setError("");
       await startTutorial();
-      router.push("./tutorial?source=profile");
+      router.replace("/");
     } catch (tutorialError) {
       setError(
         tutorialError instanceof Error
@@ -270,7 +379,7 @@ export default function ProfileScreen() {
           .then(() => {
             setError("");
             setNotice("No Fixed Cycle budgeting enabled.");
-            if (!tutorialMode) void hapticFinancialSuccess("selection");
+            if (!tutorialMode) void triggerHaptic("selection", preferences.hapticsEnabled);
             if (tutorialMode) markTutorialAction("preview-budget-mode");
           })
           .catch(() => setError("Could not change budgeting mode."))
@@ -310,7 +419,7 @@ export default function ProfileScreen() {
       })
         .then(() => {
           setError("");
-          if (!tutorialMode) void hapticFinancialSuccess("selection");
+          if (!tutorialMode) void triggerHaptic("selection", preferences.hapticsEnabled);
           setNotice(
             `Monthly Cycle resumed. Your current cycle resets on ${resetDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`,
           );
@@ -334,7 +443,7 @@ export default function ProfileScreen() {
   const changeAppearance = async (mode: "system" | "light" | "dark") => {
     try {
       await savePreferences({ themeMode: mode });
-      if (!tutorialMode) void hapticFinancialSuccess("selection");
+      if (!tutorialMode) void triggerHaptic("selection", preferences.hapticsEnabled);
       if (tutorialMode) markTutorialAction("preview-theme");
       setError("");
       setNotice("Appearance updated.");
@@ -343,10 +452,28 @@ export default function ProfileScreen() {
     }
   };
 
+  const changeFXPreferences = async (
+    patch: Partial<typeof preferences>,
+  ) => {
+    if (patch.soundEffectsEnabled === false) stopPocketPalSound();
+    try {
+      await savePreferences(patch);
+      if (patch.soundEffectsEnabled === true) {
+        playPocketPalSound("ui_select", true, preferences.soundVolume);
+      }
+      if (patch.hapticsEnabled === true) {
+        void triggerHaptic("selection", true);
+      }
+      setNotice("Appearance & feel updated.");
+    } catch {
+      setError("Could not update Appearance & feel.");
+    }
+  };
+
   const changePacingMode = async (mode: "adaptive" | "fixed") => {
     try {
       await savePreferences({ pacingMode: mode });
-      if (!tutorialMode) void hapticFinancialSuccess("selection");
+      if (!tutorialMode) void triggerHaptic("selection", preferences.hapticsEnabled);
       setError("");
       setNotice(`Pacing set to ${mode === "adaptive" ? "Adaptive" : "Fixed"}.`);
     } catch {
@@ -390,6 +517,38 @@ export default function ProfileScreen() {
         ? "In-app budget pop-ups enabled."
         : "In-app budget pop-ups disabled.",
     );
+  };
+
+  const requestExactReminderPermission = async () => {
+    if (tutorialMode) {
+      setNotice("Tutorial preview: exact reminder permission is unchanged.");
+      return;
+    }
+    try {
+      const status = await getExactAlarmPermissionStatus();
+      if (status === "granted") {
+        setNotice("Exact reminder scheduling is already allowed.");
+        await reconcileDailyCheckInNotification(
+          preferences.dailyCheckInEnabled,
+          preferences.dailyCheckInHour,
+          preferences.dailyCheckInMinute,
+        );
+        return;
+      }
+      const requested = await requestExactAlarmPermission();
+      if (requested === "granted") {
+        setNotice("Exact reminder scheduling enabled.");
+        await reconcileDailyCheckInNotification(
+          preferences.dailyCheckInEnabled,
+          preferences.dailyCheckInHour,
+          preferences.dailyCheckInMinute,
+        );
+      } else {
+        setError("Exact alarms are restricted. PocketPal will use the Android fallback schedule.");
+      }
+    } catch {
+      setError("Could not open exact alarm settings.");
+    }
   };
 
   const changeDailyReminder = async (enabled: boolean) => {
@@ -455,777 +614,476 @@ export default function ProfileScreen() {
 
   return (
     <AppScaffold showFloatingAdd={false}>
-      <Screen
-        tutorialScrollRoute="/profile"
-        eyebrow="Your Setup"
-        title="Profile & Settings"
-      >
-        {/* Profile Card */}
-        <Surface>
-          <View style={[ui.row, { gap: Spacing.twelve }]}>
-            <View
-              style={[
-                styles.avatarLarge,
-                {
-                  backgroundColor: p.accentSoft,
-                  borderColor: p.border,
-                },
-              ]}
-            >
-              <AppText variant="headline" color={p.accent}>
-                {(name ? name.slice(0, 1) : "P").toUpperCase()}
-              </AppText>
-            </View>
-
-            <View style={{ flex: 1, gap: Spacing.eight }}>
-              <AppText variant="eyebrow" color={p.textSecondary}>
-                STUDENT PROFILE
-              </AppText>
-              <View style={[ui.row, { gap: 8 }]}>
-                <TextInput
-                  value={name}
-                  onChangeText={(v) => {
-                    setName(v);
-                    setNotice("");
-                  }}
-                  maxLength={32}
-                  placeholder="First name (optional)"
-                  placeholderTextColor={p.textSecondary}
-                  style={[
-                    styles.nameInput,
-                    { color: p.text, borderBottomColor: p.border },
-                  ]}
-                />
-                <Pressable
-                  onPress={() => {
-                    void saveName();
-                  }}
-                  hitSlop={8}
-                  accessibilityRole="button"
-                  style={ui.textAction}
-                >
-                  <AppText variant="captionMedium" color={p.accent}>
-                    Save
-                  </AppText>
-                </Pressable>
-              </View>
-              <AppText variant="caption" color={p.textSecondary}>
-                Local SQLite · Currency: {preferences.currency}
-              </AppText>
-            </View>
-          </View>
-        </Surface>
-
-        {/* Feedback message */}
-        {notice || error ? (
-          <Surface
-            style={{
-              padding: Spacing.twelve,
-              backgroundColor: error ? p.warning + "22" : p.accentSoft,
-              borderColor: error ? p.warning : p.accent,
-            }}
-          >
-            <AppText
-              variant="captionMedium"
-              color={error ? p.warning : p.accent}
-            >
-              {error || notice}
-            </AppText>
-          </Surface>
-        ) : null}
-
-        {/* Budgeting Mode */}
-        <SpotlightTarget targetId="profile-budget-mode">
-          <View style={{ gap: Spacing.twelve }}>
-            <SectionTitle
-              title="Budgeting Mode"
-              detail={
-                isMonthlyCycleScheduled
-                  ? "A previously scheduled Monthly Cycle activates on the reset date. Select Monthly Cycle to resume it immediately."
-                  : "Choose whether your available balance follows a monthly allowance cycle."
-              }
-            />
-            <Surface style={{ gap: Spacing.twelve }}>
-              {[
-                { id: "monthly_cycle" as const, label: "Monthly Cycle" },
-                { id: "no_cycle" as const, label: "No Fixed Cycle" },
-              ].map((option) => {
-                const active = budgetModeState.activeMode === option.id;
-                return (
-                  <Pressable
-                    key={option.id}
-                    onPress={() => changeBudgetingMode(option.id)}
-                    disabled={budgetModeSaving}
-                    accessibilityRole="button"
-                    accessibilityState={{
-                      selected: active,
-                      disabled: budgetModeSaving,
-                    }}
-                    style={[
-                      styles.cycleChip,
-                      {
-                        backgroundColor: active
-                          ? p.accent
-                          : p.backgroundSelected,
-                        borderColor: active ? p.accent : p.border,
-                        borderWidth: 1,
-                        alignSelf: "flex-start",
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="captionMedium"
-                      color={active ? onAccent : p.text}
-                    >
-                      {option.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-              {isMonthlyCycleScheduled && budgetModeState.effectiveAt ? (
-                <Surface
-                  style={{ gap: Spacing.four, backgroundColor: p.accentSoft }}
-                >
-                  <AppText variant="bodyMedium" weight="700" color={p.accent}>
-                    Monthly Cycle Scheduled
-                  </AppText>
-                  <AppText variant="caption" color={p.textSecondary}>
-                    Your existing Monthly Cycle will activate on{" "}
-                    {budgetModeState.effectiveAt.toLocaleDateString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                    . No Fixed Cycle remains active until then. Select Monthly
-                    Cycle above to resume it now.
-                  </AppText>
-                </Surface>
-              ) : null}
-            </Surface>
-          </View>
-        </SpotlightTarget>
-
-        {/* Budget and check-in notifications */}
-        <SpotlightTarget targetId="profile-reminders">
-          <View style={{ gap: Spacing.twelve }}>
-            <SectionTitle
-              title="Alerts & Reminders"
-              detail="Configure budget warnings and daily check-ins independently."
-            />
-            <Surface style={{ gap: Spacing.sixteen }}>
-              <View style={[ui.row, { gap: Spacing.twelve }]}>
-                <View style={{ flex: 1, gap: Spacing.four }}>
-                  <AppText variant="bodyMedium" weight="700">
-                    Budget Alerts
-                  </AppText>
-                  <AppText variant="caption" color={p.textSecondary}>
-                    Android notifications at 20%, 10%, and 0% remaining.
-                  </AppText>
-                </View>
-                <Switch
-                  value={preferences.budgetNotificationsEnabled}
-                  onValueChange={(enabled) => {
-                    void changeBudgetNotifications(enabled);
-                  }}
-                  trackColor={{ false: p.backgroundSelected, true: p.accent }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-              <View style={[ui.row, { gap: Spacing.twelve }]}>
-                <View style={{ flex: 1, gap: Spacing.four }}>
-                  <AppText variant="bodyMedium" weight="700">
-                    In-App Budget Pop-Ups
-                  </AppText>
-                  <AppText variant="caption" color={p.textSecondary}>
-                    Show an interactive budget warning inside PocketPal.
-                  </AppText>
-                </View>
-                <Switch
-                  value={preferences.inAppBudgetAlertsEnabled}
-                  onValueChange={(enabled) => {
-                    void changeInAppAlerts(enabled);
-                  }}
-                  trackColor={{ false: p.backgroundSelected, true: p.accent }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-              <View style={[ui.row, { gap: Spacing.twelve }]}>
-                <View style={{ flex: 1, gap: Spacing.four }}>
-                  <AppText variant="bodyMedium" weight="700">
-                    Daily Check-In Reminder
-                  </AppText>
-                  <AppText variant="caption" color={p.textSecondary}>
-                    Daily reminder to record spending or mark a Zero-Spend Day.
-                  </AppText>
-                </View>
-                <Switch
-                  value={preferences.dailyCheckInEnabled}
-                  onValueChange={(enabled) => {
-                    void changeDailyReminder(enabled);
-                  }}
-                  trackColor={{ false: p.backgroundSelected, true: p.accent }}
-                  thumbColor="#FFFFFF"
-                />
-              </View>
-              <Pressable
-                onPress={() => setShowReminderPicker(true)}
-                accessibilityRole="button"
-                style={[
-                  styles.reminderTime,
-                  {
-                    backgroundColor: p.backgroundSelected,
-                    borderColor: p.border,
-                  },
-                ]}
-              >
-                <AppText variant="caption" color={p.textSecondary}>
-                  Reminder time
-                </AppText>
-                <AppText variant="bodyMedium" weight="700">
-                  {new Date(
-                    2000,
-                    0,
-                    1,
-                    preferences.dailyCheckInHour,
-                    preferences.dailyCheckInMinute,
-                  ).toLocaleTimeString(undefined, {
-                    hour: "numeric",
-                    minute: "2-digit",
-                  })}
-                </AppText>
-              </Pressable>
-              {showReminderPicker ? (
-                <DateTimePicker
-                  value={
-                    new Date(
-                      2000,
-                      0,
-                      1,
-                      preferences.dailyCheckInHour,
-                      preferences.dailyCheckInMinute,
-                    )
-                  }
-                  mode="time"
-                  is24Hour={false}
-                  display="default"
-                  onChange={changeReminderTime}
-                />
-              ) : null}
-              <Pressable
-                onPress={() => {
-                  void Linking.openSettings();
-                }}
-                accessibilityRole="button"
-                style={ui.textAction}
-              >
-                <AppText variant="captionMedium" color={p.accent}>
-                  Open Android notification settings
-                </AppText>
-              </Pressable>
-            </Surface>
-          </View>
-        </SpotlightTarget>
-
-        {/* Allowance & Cycle */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Monthly Allowance"
-            detail={
-              budgetModeState.scheduledMode === "monthly_cycle" &&
-              budgetModeState.effectiveAt
-                ? `The monthly allowance becomes active on ${budgetModeState.effectiveAt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`
-                : budgetModeState.activeMode === "monthly_cycle"
-                  ? "The recurring amount you plan your everyday spending around."
-                  : "Configure this amount before switching to Monthly Cycle."
-            }
-          />
-          <Surface style={{ gap: Spacing.twelve }}>
-            <AppText variant="eyebrow" color={p.textSecondary}>
-              MONTHLY ALLOWANCE ({preferences.currency})
-            </AppText>
-            <View style={[ui.row, { gap: Spacing.eight }]}>
-              <TextInput
-                value={allowance}
-                onChangeText={(v) => {
-                  setAllowance(v.replace(/[^0-9.]/g, ""));
-                  setNotice("");
-                }}
-                keyboardType="decimal-pad"
-                style={[
-                  ui.input,
-                  styles.allowanceInput,
-                  {
-                    color: p.text,
-                    backgroundColor: p.background,
-                    borderColor: p.border,
-                  },
-                ]}
-                accessibilityLabel="Monthly Allowance"
-              />
-              <ActionButton
-                label="Update"
-                onPress={() => {
-                  void saveAllowance();
-                }}
-              />
-            </View>
-
-            <View style={{ gap: Spacing.eight, marginTop: Spacing.four }}>
-              <AppText variant="caption" color={p.textSecondary}>
-                Cycle Reset Day Of Each Month
-              </AppText>
-              <View style={styles.cycleChips}>
-                {[1, 5, 10, 15, 20, 25].map((day) => {
-                  const active = preferences.cycleStartDay === day;
-                  return (
-                    <Pressable
-                      key={day}
-                      onPress={() => {
-                        void changeCycleDay(day);
-                      }}
-                      accessibilityRole="button"
-                      accessibilityState={{ selected: active }}
-                      style={[
-                        styles.cycleChip,
-                        {
-                          backgroundColor: active
-                            ? p.accent
-                            : p.backgroundSelected,
-                        },
-                      ]}
-                    >
-                      <AppText
-                        variant="captionMedium"
-                        color={active ? onAccent : p.text}
-                      >
-                        {day}
-                        {day === 1 ? "st" : "th"}
-                      </AppText>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-          </Surface>
-        </View>
-
-        {/* Category Budgets */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Category Budgets"
-            detail="Optional guardrails for categories that matter to you"
-          />
-          <Surface style={{ gap: Spacing.sixteen }}>
-            {CATEGORIES.map((cat) => (
-              <View key={cat} style={{ gap: Spacing.eight }}>
-                <AppText variant="bodyMedium" weight="600">
-                  {cat}
-                </AppText>
-                <View style={[ui.row, { gap: Spacing.eight }]}>
-                  <TextInput
-                    value={budgetDrafts[cat] ?? "0"}
-                    onChangeText={(v) =>
-                      setBudgetDrafts((old) => ({
-                        ...old,
-                        [cat]: v.replace(/[^0-9.]/g, ""),
-                      }))
-                    }
-                    keyboardType="decimal-pad"
-                    placeholder="0"
-                    placeholderTextColor={p.textSecondary}
-                    style={[
-                      ui.input,
-                      styles.categoryBudgetInput,
-                      {
-                        color: p.text,
-                        backgroundColor: p.background,
-                        borderColor: p.border,
-                      },
-                    ]}
-                    accessibilityLabel={`${cat} budget`}
-                  />
-                  <ActionButton
-                    label={budgets[cat] ? "Update" : "Set Limit"}
-                    variant="quiet"
-                    onPress={() => {
-                      void saveCategoryBudget(cat);
-                    }}
-                  />
-                </View>
-              </View>
-            ))}
-          </Surface>
-        </View>
-
-        {/* Appearance Mode */}
-        <SpotlightTarget targetId="profile-theme">
-          <View style={{ gap: Spacing.twelve }}>
-            <SectionTitle
-              title="Appearance"
-              detail="Follows system appearance by default"
-            />
-            <Surface style={styles.appearanceRow}>
-              {(["system", "light", "dark"] as const).map((mode) => {
-                const active = preferences.themeMode === mode;
-                const label =
-                  mode === "system"
-                    ? "Device"
-                    : mode[0].toUpperCase() + mode.slice(1);
-                return (
-                  <Pressable
-                    key={mode}
-                    onPress={() => {
-                      void changeAppearance(mode);
-                    }}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={[
-                      styles.appearanceOption,
-                      {
-                        backgroundColor: active ? p.accent : "transparent",
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="captionMedium"
-                      color={active ? onAccent : p.text}
-                    >
-                      {label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </Surface>
-          </View>
-        </SpotlightTarget>
-
-        {/* Daily Budget Pacing Mode */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Daily Budget Pacing"
-            detail="Choose how unspent daily allowance is handled"
-          />
-          <Surface style={{ gap: Spacing.twelve }}>
-            <View style={styles.appearanceRow}>
-              {(
-                [
-                  { id: "adaptive" as const, label: "Adaptive" },
-                  { id: "fixed" as const, label: "Fixed" },
-                ] as const
-              ).map((opt) => {
-                const active = pendingPacingMode === opt.id;
-                return (
-                  <Pressable
-                    key={opt.id}
-                    onPress={() => setPendingPacingMode(opt.id)}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: active }}
-                    style={[
-                      styles.appearanceOption,
-                      {
-                        backgroundColor: active ? p.accent : "transparent",
-                      },
-                    ]}
-                  >
-                    <AppText
-                      variant="captionMedium"
-                      color={active ? onAccent : p.text}
-                    >
-                      {opt.label}
-                    </AppText>
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Surface
-              style={{
-                gap: Spacing.eight,
-                backgroundColor: p.accentSoft,
-                borderColor: p.accentSoft,
-              }}
-            >
-              <AppText variant="captionMedium" color={p.accent}>
-                {pendingPacingMode === "adaptive"
-                  ? "HOW ADAPTIVE WORKS"
-                  : "HOW FIXED WORKS"}
-              </AppText>
-              <AppText variant="body" color={p.text}>
-                {pendingPacingMode === "adaptive"
-                  ? "Didn't spend today? That money rolls over to tomorrow. Your daily budget grows when you save on zero-spend days."
-                  : "Your allowance is split equally across every day. The daily target stays the same regardless of how much you spend or save."}
-              </AppText>
-              <AppText variant="caption" color={p.textSecondary}>
-                {pendingPacingMode === "adaptive"
-                  ? "Example: \u20B96,000 for 30 days = \u20B9200/day. Skip a day \u2192 tomorrow becomes \u20B9207."
-                  : "Example: \u20B96,000 for 30 days = \u20B9200/day, every day, no matter what."}
-              </AppText>
-            </Surface>
-
-            {pendingPacingMode !== preferences.pacingMode ? (
-              <ActionButton
-                label="Apply"
-                onPress={() => {
-                  void changePacingMode(pendingPacingMode);
-                }}
-              />
-            ) : null}
-          </Surface>
-        </View>
-
-        {/* Currency Protection Info */}
-        <Surface style={{ gap: Spacing.four }}>
-          <AppText variant="headline">Currency &amp; Records</AppText>
-          <AppText variant="body" color={p.textSecondary}>
-            Active currency: {preferences.currency}. Currency is locked once
-            configured to prevent historical transaction records from being
-            silently reinterpreted with different exchange units.
-          </AppText>
-        </Surface>
-
-        {/* Tutorial */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="Learn PocketPal"
-            detail="A quick guided tour of the app"
-          />
-          <Surface
-            onPress={() => {
-              void openTutorial();
-            }}
-            accessibilityLabel="Tutorial. Learn how to use PocketPal."
-            style={{
-              flexDirection: "row",
-              alignItems: "center",
-              gap: Spacing.twelve,
-            }}
-          >
-            <View
-              style={{
-                width: 42,
-                height: 42,
-                borderRadius: 14,
-                backgroundColor: p.accentSoft,
-                alignItems: "center",
-                justifyContent: "center",
-              }}
+      {category ? (
+        <Screen
+          tutorialScrollRoute={`/settings/${category}`}
+          eyebrow="Settings"
+          title={category === "budget-spending-mode" ? "Budget, Spending & Mode" :
+            category === "alerts" ? "Alerts & Reminders" :
+            category === "appearance" ? "Appearance & Feel" :
+            category === "data" ? "Data & Offline Backups" :
+            category === "about" ? "About PocketPal" :
+            "Settings"}
+          action={
+            <Pressable
+              onPress={() => router.back()}
+              accessibilityRole="button"
+              accessibilityLabel="Back to Settings"
+              hitSlop={10}
+              style={styles.backButton}
             >
               <SymbolView
-                name={{
-                  ios: "book.closed.fill",
-                  android: "menu_book",
-                  web: "menu_book",
-                }}
-                size={21}
-                tintColor={p.accent}
+                name={{ ios: "chevron.left", android: "arrow_back", web: "arrow_back" }}
+                size={19}
+                tintColor={p.text}
               />
-            </View>
-            <View style={{ flex: 1, gap: Spacing.four }}>
-              <AppText variant="bodyMedium" weight="700">
-                Tutorial
-              </AppText>
-              <AppText variant="caption" color={p.textSecondary}>
-                Learn how to use PocketPal
-              </AppText>
-            </View>
-            <SymbolView
-              name={{
-                ios: "chevron.right",
-                android: "chevron_right",
-                web: "chevron_right",
-              }}
-              size={17}
-              tintColor={p.textSecondary}
-            />
-          </Surface>
-        </View>
-
-        {/* About Section */}
-        <View style={{ gap: Spacing.twelve }}>
-          <SectionTitle
-            title="About PocketPal"
-            detail="Created for mindful student finance"
-          />
-          <Surface style={{ gap: Spacing.twelve }}>
-            <View style={[ui.row, { gap: Spacing.eight }]}>
-              <View
-                style={{
-                  width: 36,
-                  height: 36,
-                  borderRadius: 12,
-                  backgroundColor: p.accent,
-                  alignItems: "center",
-                  justifyContent: "center",
-                }}
-              >
-                <AppText variant="headline" color={onAccent} size={18}>
-                  P
-                </AppText>
-              </View>
-              <View style={{ flex: 1 }}>
-                <AppText variant="headline">PocketPal</AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Version 1.6.23 · Offline Edition
-                </AppText>
-              </View>
-            </View>
-
-            <View
-              style={{
-                height: StyleSheet.hairlineWidth,
-                backgroundColor: p.border,
-              }}
-            />
-
-            <View style={{ gap: 4 }}>
-              <AppText variant="eyebrow" color={p.accent}>
-                DEVELOPMENT TEAM
-              </AppText>
-              <AppText variant="title" weight="700">
-                Team PocketPal
-              </AppText>
-              <AppText variant="captionMedium" color={p.text}>
-                Frontend by Raj Tivari
-              </AppText>
-              <AppText variant="captionMedium" color={p.text}>
-                Backend by Prithvi Veeresh
-              </AppText>
-              <AppText variant="body" color={p.textSecondary}>
-                Engineered with dedication to help college students navigate
-                allowance cycles, build savings habits, and make everyday
-                spending visible without judgment or cloud tracking.
-              </AppText>
-            </View>
-
-            <View
-              style={{
-                flexDirection: "row",
-                flexWrap: "wrap",
-                gap: Spacing.eight,
-                marginTop: Spacing.four,
-              }}
-            >
-              {[
-                "100% Offline SQLite",
-                "Zero Cloud Telemetry",
-                "No Bank Credentials",
-                "Open Architecture",
-              ].map((badge) => (
-                <View
-                  key={badge}
-                  style={{
-                    backgroundColor: p.accentSoft,
-                    borderRadius: 10,
-                    paddingHorizontal: Spacing.eight,
-                    paddingVertical: Spacing.four,
-                  }}
-                >
-                  <AppText variant="captionMedium" color={p.accent} size={11}>
-                    {badge}
-                  </AppText>
-                </View>
-              ))}
-            </View>
-          </Surface>
-        </View>
-
-        {/* Data Portability & Backup */}
-        <SpotlightTarget targetId="profile-backup">
-          <View style={{ gap: Spacing.twelve }}>
-            <SectionTitle
-              title="Data & Offline Backup"
-              detail="Export your records anytime or create portable backups"
-            />
-            <Surface style={{ gap: Spacing.twelve }}>
-              <View style={{ gap: Spacing.four }}>
-                <AppText variant="headline">Export Spreadsheet (CSV)</AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Open your spending history in Excel, Google Sheets, or
-                  Numbers.
-                </AppText>
-              </View>
-              <ActionButton
-                label="Share Expenses As CSV"
-                variant="quiet"
-                onPress={() => {
-                  void exportCSV();
-                }}
-              />
-
-              <View
-                style={{
-                  height: StyleSheet.hairlineWidth,
-                  backgroundColor: p.border,
-                  marginVertical: Spacing.four,
-                }}
-              />
-
-              <View style={{ gap: Spacing.four }}>
-                <AppText variant="headline">
-                  Full Database Backup (JSON)
-                </AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Save an offline snapshot of your preferences, spends, and
-                  goals.
-                </AppText>
-              </View>
-              <ActionButton
-                label="Export Database Backup"
-                variant="quiet"
-                onPress={() => {
-                  void exportJSON();
-                }}
-              />
-
-              <ActionButton
-                label="Restore From JSON Backup"
-                variant="quiet"
-                onPress={() => {
-                  if (tutorialMode) {
-                    setNotice(
-                      "Restore is disabled while the tutorial demo is active.",
-                    );
-                    return;
-                  }
-                  router.push("/restore");
-                }}
-              />
-
-              <View
-                style={{
-                  height: StyleSheet.hairlineWidth,
-                  backgroundColor: p.border,
-                  marginVertical: Spacing.four,
-                }}
-              />
-
-              <View style={{ gap: Spacing.four }}>
-                <AppText variant="headline">Reset All Records</AppText>
-                <AppText variant="caption" color={p.textSecondary}>
-                  Clear all SQLite data and start fresh for a new semester.
-                </AppText>
-              </View>
-              <ActionButton
-                label="Reset All Data"
-                variant="danger"
-                onPress={handleResetAllData}
-              />
+            </Pressable>
+          }
+        >
+          {notice || error ? (
+            <Surface style={{ padding: Spacing.twelve, backgroundColor: error ? p.warning + "22" : p.accentSoft, borderColor: error ? p.warning : p.accent }}>
+              <AppText variant="captionMedium" color={error ? p.warning : p.accent}>{error || notice}</AppText>
             </Surface>
-          </View>
-        </SpotlightTarget>
+          ) : null}
 
-        {/* Privacy & Storage Transparency */}
-        <Surface style={{ gap: Spacing.four }}>
-          <AppText variant="headline">Private By Design</AppText>
-          <AppText variant="body" color={p.textSecondary}>
-            {expenses.length} {expenses.length === 1 ? "expense" : "expenses"}{" "}
-            and {goals.length} {goals.length === 1 ? "goal is" : "goals are"}{" "}
-            active in SQLite directly on this device. PocketPal does not connect
-            to banks, cloud services, or external trackers.
-          </AppText>
-        </Surface>
-      </Screen>
+          {category === "budget-spending-mode" ? (
+            <>
+              <View style={{ gap: Spacing.twelve }}>
+                <SectionTitle title="Monthly Allowance" detail="Plan your everyday spending around a recurring amount." />
+                <Surface style={{ gap: Spacing.twelve }}>
+                  <AppText variant="eyebrow" color={p.textSecondary}>MONTHLY ALLOWANCE ({preferences.currency})</AppText>
+                  <View style={[ui.row, { gap: Spacing.eight }]}>
+                    <TextInput value={allowance} onChangeText={(v) => { setAllowance(v.replace(/[^0-9.]/g, "")); setNotice(""); }} keyboardType="decimal-pad" accessibilityLabel="Monthly Allowance" style={[ui.input, styles.allowanceInput, { color: p.text, backgroundColor: p.background, borderColor: p.border }]} />
+                    <ActionButton label="Update" onPress={() => { void saveAllowance(); }} />
+                  </View>
+                  <View style={{ gap: Spacing.eight }}>
+                    <AppText variant="caption" color={p.textSecondary}>Cycle reset day</AppText>
+                    <View style={styles.cycleChips}>
+                      {[1, 5, 10, 15, 20, 25].map((day) => {
+                        const active = preferences.cycleStartDay === day;
+                        return (
+                          <Pressable key={day} onPress={() => { void changeCycleDay(day); }} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.cycleChip, { backgroundColor: active ? p.accent : p.backgroundSelected }]}>
+                            <AppText variant="captionMedium" color={active ? onAccent : p.text}>{day}{day === 1 ? "st" : "th"}</AppText>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                </Surface>
+              </View>
+
+              <View style={{ gap: Spacing.twelve }}>
+                <SectionTitle title="Category Budgets" detail="Set optional guardrails for each spending category." />
+                <Surface style={{ gap: Spacing.sixteen }}>
+                  {CATEGORIES.map((cat) => (
+                    <View key={cat} style={{ gap: Spacing.eight }}>
+                      <AppText variant="bodyMedium" weight="600">{cat}</AppText>
+                      <View style={[ui.row, { gap: Spacing.eight }]}>
+                        <TextInput value={budgetDrafts[cat] ?? "0"} onChangeText={(v) => setBudgetDrafts((old) => ({ ...old, [cat]: v.replace(/[^0-9.]/g, "") }))} keyboardType="decimal-pad" placeholder="0" placeholderTextColor={p.textSecondary} accessibilityLabel={`${cat} budget`} style={[ui.input, styles.categoryBudgetInput, { color: p.text, backgroundColor: p.background, borderColor: p.border }]} />
+                        <ActionButton label={budgets[cat] ? "Update" : "Set Limit"} variant="quiet" onPress={() => { void saveCategoryBudget(cat); }} />
+                      </View>
+                    </View>
+                  ))}
+                </Surface>
+              </View>
+
+              <SpotlightTarget targetId="profile-pacing">
+                <View style={{ gap: Spacing.twelve }}>
+                  <SectionTitle title="Daily Budget Pacing" detail="Choose how unspent daily allowance is handled." />
+                  <Surface style={{ gap: Spacing.twelve }}>
+                    <View style={styles.appearanceRow}>
+                      {([{ id: "adaptive" as const, label: "Adaptive" }, { id: "fixed" as const, label: "Fixed" }] as const).map((opt) => {
+                        const active = pendingPacingMode === opt.id;
+                        return (
+                          <Pressable key={opt.id} onPress={() => setPendingPacingMode(opt.id)} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.appearanceOption, { backgroundColor: active ? p.accent : "transparent" }]}>
+                            <AppText variant="captionMedium" color={active ? onAccent : p.text}>{opt.label}</AppText>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    <Surface style={{ gap: Spacing.eight, backgroundColor: p.accentSoft, borderColor: p.accentSoft }}>
+                      <AppText variant="captionMedium" color={p.accent}>{pendingPacingMode === "adaptive" ? "HOW ADAPTIVE WORKS" : "HOW FIXED WORKS"}</AppText>
+                      <AppText variant="body" color={p.text}>{pendingPacingMode === "adaptive" ? "Didn't spend today? That money rolls over to tomorrow." : "Your allowance is split equally across every day."}</AppText>
+                    </Surface>
+                    {pendingPacingMode !== preferences.pacingMode ? <ActionButton label="Apply" onPress={() => { void changePacingMode(pendingPacingMode); }} /> : null}
+                  </Surface>
+                </View>
+              </SpotlightTarget>
+
+              <SpotlightTarget targetId="profile-budget-mode">
+                <View style={{ gap: Spacing.twelve }}>
+                  <SectionTitle title="Budgeting Cycle" detail={isMonthlyCycleScheduled ? "A scheduled Monthly Cycle can be resumed immediately." : "Choose how your available balance is calculated."} />
+                  <Surface style={{ gap: Spacing.twelve }}>
+                    <View style={styles.budgetModeRow}>
+                      {[{ id: "monthly_cycle" as const, label: "Monthly Cycle" }, { id: "no_cycle" as const, label: "No Fixed Cycle" }].map((option) => {
+                        const active = budgetModeState.activeMode === option.id;
+                        return (
+                          <Pressable key={option.id} onPress={() => changeBudgetingMode(option.id)} disabled={budgetModeSaving} accessibilityRole="button" accessibilityState={{ selected: active, disabled: budgetModeSaving }} style={[styles.budgetModeChip, { backgroundColor: active ? p.accent : p.backgroundSelected, borderColor: active ? p.accent : p.border }]}>
+                            <AppText variant="captionMedium" color={active ? onAccent : p.text} numberOfLines={1}>{option.label}</AppText>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                    {isMonthlyCycleScheduled && budgetModeState.effectiveAt ? (
+                      <Surface style={{ gap: Spacing.four, backgroundColor: p.accentSoft }}>
+                        <AppText variant="bodyMedium" weight="700" color={p.accent}>Monthly Cycle Scheduled</AppText>
+                        <AppText variant="caption" color={p.textSecondary}>It will activate on {budgetModeState.effectiveAt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}. Select Monthly Cycle to resume now.</AppText>
+                      </Surface>
+                    ) : null}
+                  </Surface>
+                </View>
+              </SpotlightTarget>
+
+              <Surface style={{ gap: Spacing.four }}>
+                <AppText variant="headline">Currency & Records</AppText>
+                <AppText variant="body" color={p.textSecondary}>Active currency: {preferences.currency}. Currency is locked once configured to prevent historical records from being reinterpreted.</AppText>
+              </Surface>
+            </>
+          ) : null}
+
+          {category === "alerts" ? (
+            <SpotlightTarget targetId="profile-reminders">
+              <View style={{ gap: Spacing.twelve }}>
+                <SectionTitle title="Notifications" detail="Configure budget warnings and daily check-ins independently." />
+                <Surface style={{ gap: Spacing.sixteen }}>
+                  {([
+                    ["Budget Alerts", "Android notifications at 20%, 10%, and 0% remaining.", preferences.budgetNotificationsEnabled, changeBudgetNotifications],
+                    ["In-App Budget Pop-Ups", "Show an interactive warning inside PocketPal.", preferences.inAppBudgetAlertsEnabled, changeInAppAlerts],
+                    ["Daily Check-In Reminder", "A daily prompt to log spending or mark a Zero-Spend Day.", preferences.dailyCheckInEnabled, changeDailyReminder],
+                  ] as const).map(([label, detail, value, onChange]) => (
+                    <View key={label} style={[ui.row, { gap: Spacing.twelve }]}>
+                      <View style={{ flex: 1, gap: Spacing.four }}>
+                        <AppText variant="bodyMedium" weight="700">{label}</AppText>
+                        <AppText variant="caption" color={p.textSecondary}>{detail}</AppText>
+                      </View>
+                      <Switch value={value} onValueChange={(enabled) => { void onChange(enabled); }} trackColor={{ false: p.backgroundSelected, true: p.accent }} thumbColor="#FFFFFF" />
+                    </View>
+                  ))}
+                  <Pressable onPress={() => setShowReminderPicker(true)} accessibilityRole="button" style={[styles.reminderTime, { backgroundColor: p.backgroundSelected, borderColor: p.border }]}>
+                    <AppText variant="caption" color={p.textSecondary}>Reminder time</AppText>
+                    <AppText variant="bodyMedium" weight="700">{new Date(2000, 0, 1, preferences.dailyCheckInHour, preferences.dailyCheckInMinute).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}</AppText>
+                  </Pressable>
+                  {showReminderPicker ? <DateTimePicker value={new Date(2000, 0, 1, preferences.dailyCheckInHour, preferences.dailyCheckInMinute)} mode="time" is24Hour={false} display="default" onChange={changeReminderTime} /> : null}
+                  <Pressable onPress={() => { void Linking.openSettings(); }} accessibilityRole="button" style={ui.textAction}>
+                    <AppText variant="captionMedium" color={p.accent}>Open Android notification settings</AppText>
+                  </Pressable>
+                  {Platform.OS === "android" ? (
+                    <Pressable onPress={() => { void requestExactReminderPermission(); }} accessibilityRole="button" style={ui.textAction}>
+                      <AppText variant="captionMedium" color={p.accent}>Allow exact reminder alarms</AppText>
+                    </Pressable>
+                  ) : null}
+                </Surface>
+              </View>
+            </SpotlightTarget>
+          ) : null}
+
+          {category === "appearance" ? (
+            <View style={{ gap: Spacing.twelve }}>
+              <SpotlightTarget targetId="profile-theme">
+                <View style={{ gap: Spacing.twelve }}>
+                  <SectionTitle title="Theme" detail="Choose the color mode PocketPal uses." />
+                  <Surface style={styles.appearanceRow}>
+                    {(["system", "light", "dark"] as const).map((mode) => {
+                      const active = preferences.themeMode === mode;
+                      const label = mode === "system" ? "Device" : mode[0].toUpperCase() + mode.slice(1);
+                      return (
+                        <Pressable key={mode} onPress={() => { void changeAppearance(mode); }} accessibilityRole="button" accessibilityState={{ selected: active }} style={[styles.appearanceOption, { backgroundColor: active ? p.accent : "transparent" }]}>
+                          <AppText variant="captionMedium" color={active ? onAccent : p.text}>{label}</AppText>
+                        </Pressable>
+                      );
+                    })}
+                  </Surface>
+                </View>
+              </SpotlightTarget>
+
+              <SpotlightTarget targetId="profile-appearance-feel">
+                <View style={{ gap: Spacing.twelve }}>
+                  <SectionTitle title="Appearance & Feel" detail="Visual style, motion, sound and haptics." />
+                  <Surface style={{ gap: Spacing.twelve }}>
+                    <View style={{ gap: Spacing.eight }}>
+                      <AppText variant="bodyMedium" weight="600">Visual Style</AppText>
+                      <View style={styles.appearanceRow}>
+                        {(["original", "glass"] as const).map((style) => {
+                          const active = preferences.visualStyle === style;
+                          return (
+                            <Pressable key={style} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => { void changeFXPreferences({ visualStyle: style }); void triggerHaptic("selection", preferences.hapticsEnabled); }} style={[styles.appearanceOption, { backgroundColor: active ? p.accent : "transparent" }]}>
+                              <AppText variant="captionMedium" color={active ? onAccent : p.text}>{style === "original" ? "Original" : "Glass"}</AppText>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <View style={ui.row}>
+                      <View style={{ flex: 1, gap: Spacing.two }}>
+                        <AppText variant="bodyMedium" weight="600">Sound effects</AppText>
+                        <AppText variant="caption" color={p.textSecondary}>Warm, compact feedback for meaningful actions.</AppText>
+                      </View>
+                      <Switch value={preferences.soundEffectsEnabled} onValueChange={(enabled) => { void changeFXPreferences({ soundEffectsEnabled: enabled }); }} />
+                    </View>
+
+                    <View style={{ gap: Spacing.eight }}>
+                      <View style={[ui.row, { justifyContent: "space-between" }]}>
+                        <AppText variant="bodyMedium" weight="600">Volume</AppText>
+                        <AppText variant="captionMedium" color={p.textSecondary} tabular>{Math.round(preferences.soundVolume * 100)}%</AppText>
+                      </View>
+                      <DraggableVolumeSlider value={preferences.soundVolume} soundEnabled={preferences.soundEffectsEnabled} p={p} onCommit={(volume) => { void changeFXPreferences({ soundVolume: volume }); playPocketPalSound("ui_select", preferences.soundEffectsEnabled, volume); }} />
+                    </View>
+
+                    <View style={{ gap: Spacing.eight }}>
+                      <AppText variant="captionMedium" color={p.textSecondary}>Preview PocketPal sounds</AppText>
+                      <View style={styles.previewGrid}>
+                        {([["Signature", "success"], ["Income", "transaction_income"], ["Expense", "transaction_expense"], ["Savings", "savings_allocate"], ["Achievement", "goal_complete"]] as const).map(([label, sound]) => (
+                          <Pressable key={label} accessibilityRole="button" onPress={() => playPocketPalSound(sound, preferences.soundEffectsEnabled, preferences.soundVolume)} style={[styles.previewButton, { backgroundColor: p.backgroundSelected }]}>
+                            <AppText variant="captionMedium" color={p.text} numberOfLines={1}>{label}</AppText>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+
+                    <View style={ui.row}>
+                      <View style={{ flex: 1, gap: Spacing.two }}>
+                        <AppText variant="bodyMedium" weight="600">Haptic feedback</AppText>
+                        <AppText variant="caption" color={p.textSecondary}>Touch feedback for important actions.</AppText>
+                      </View>
+                      <Switch value={preferences.hapticsEnabled} onValueChange={(enabled) => { void changeFXPreferences({ hapticsEnabled: enabled }); }} />
+                    </View>
+                    <Pressable accessibilityRole="button" accessibilityLabel="Test Haptic" onPressIn={() => startHoldHaptic(preferences.hapticsEnabled)} onPressOut={stopHoldHaptic} style={[styles.appearanceOption, { minHeight: 48, backgroundColor: p.accentSoft, borderRadius: 14 }]}>
+                      <AppText variant="bodyMedium" weight="600" color={p.accent}>Test Haptic</AppText>
+                    </Pressable>
+
+                    <View style={{ gap: Spacing.eight }}>
+                      <AppText variant="bodyMedium" weight="600">Animation</AppText>
+                      <View style={styles.appearanceRow}>
+                        {(["full", "reduced", "off"] as const).map((mode) => {
+                          const active = preferences.animationMode === mode;
+                          return (
+                            <Pressable key={mode} accessibilityRole="button" accessibilityState={{ selected: active }} onPress={() => { void changeFXPreferences({ animationMode: mode }); }} style={[styles.appearanceOption, { backgroundColor: active ? p.accent : "transparent" }]}>
+                              <AppText variant="captionMedium" color={active ? onAccent : p.text}>{mode[0].toUpperCase() + mode.slice(1)}</AppText>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+
+                    <View style={ui.row}>
+                      <View style={{ flex: 1, gap: Spacing.two }}>
+                        <AppText variant="bodyMedium" weight="600">Celebrations</AppText>
+                        <AppText variant="caption" color={p.textSecondary}>Goal milestones and achievement effects.</AppText>
+                      </View>
+                      <Switch value={preferences.celebrationsEnabled} onValueChange={(enabled) => { void changeFXPreferences({ celebrationsEnabled: enabled }); }} />
+                    </View>
+                  </Surface>
+                </View>
+              </SpotlightTarget>
+            </View>
+          ) : null}
+
+          {category === "data" ? (
+            <View style={{ gap: Spacing.twelve }}>
+              <SpotlightTarget targetId="profile-backup">
+                <View style={{ gap: Spacing.twelve }}>
+                  <SectionTitle title="Backups" detail="Export, restore or reset your local data." />
+                  <Surface style={{ gap: Spacing.twelve }}>
+                    <View style={{ gap: Spacing.four }}>
+                      <AppText variant="headline">Expense Spreadsheet</AppText>
+                      <AppText variant="caption" color={p.textSecondary}>Open spending history in Excel, Google Sheets or Numbers.</AppText>
+                    </View>
+                    <ActionButton label="Share Expenses As CSV" variant="quiet" onPress={() => { void exportCSV(); }} />
+                    <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: p.border }} />
+                    <View style={{ gap: Spacing.four }}>
+                      <AppText variant="headline">Full Database Backup</AppText>
+                      <AppText variant="caption" color={p.textSecondary}>Save an offline JSON snapshot of preferences, spending and goals.</AppText>
+                    </View>
+                    <ActionButton label="Export Database Backup" variant="quiet" onPress={() => { void exportJSON(); }} />
+                    <ActionButton label="Restore From JSON Backup" variant="quiet" onPress={() => { if (tutorialMode) { setNotice("Restore is disabled while the tutorial demo is active."); return; } router.push("/restore"); }} />
+                    <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: p.border }} />
+                    <View style={{ gap: Spacing.four }}>
+                      <AppText variant="headline">Reset All Records</AppText>
+                      <AppText variant="caption" color={p.textSecondary}>Clear all SQLite data and start a new semester.</AppText>
+                    </View>
+                    <ActionButton label="Reset All Data" variant="danger" onPress={handleResetAllData} />
+                  </Surface>
+                </View>
+              </SpotlightTarget>
+              <Surface style={{ gap: Spacing.four }}>
+                <AppText variant="headline">Private By Design</AppText>
+                <AppText variant="body" color={p.textSecondary}>{expenses.length} {expenses.length === 1 ? "expense" : "expenses"} and {goals.length} {goals.length === 1 ? "goal" : "goals"} are stored locally in SQLite. PocketPal does not connect to banks or cloud trackers.</AppText>
+              </Surface>
+            </View>
+          ) : null}
+
+          {category === "about" ? (
+            <SpotlightTarget targetId="profile-about">
+              <View style={{ gap: Spacing.twelve }}>
+                <AppText variant="body" color={p.textSecondary} style={styles.aboutIntro}>
+                  Managing money as a student shouldn&apos;t feel complicated.
+                </AppText>
+
+                <Surface style={styles.aboutSection}>
+                  <AppText variant="headline">About PocketPal</AppText>
+                  <AppText variant="body" color={p.textSecondary}>
+                    PocketPal was created to help students take control of their everyday finances. It brings budgeting, expense tracking and savings goals together in one simple place, helping students understand where their money goes and make more informed spending decisions.
+                  </AppText>
+                  <AppText variant="caption" color={p.textSecondary}>Version 1.7.2 · Offline Edition</AppText>
+                </Surface>
+
+                <Surface style={styles.aboutSection}>
+                  <AppText variant="headline">A Student-Centred Project</AppText>
+                  <AppText variant="body" color={p.textSecondary}>
+                    Developed as part of our Design Thinking and Innovation project, PocketPal began with a simple observation: many students struggle to track their spending, plan their monthly allowance and save consistently.
+                  </AppText>
+                  <AppText variant="body" color={p.textSecondary}>
+                    Our goal was to turn that everyday problem into a practical, accessible solution — with an offline-first experience designed around student needs.
+                  </AppText>
+                </Surface>
+
+                <Surface style={styles.aboutSection}>
+                  <AppText variant="headline">Made for Everyday Student Finance</AppText>
+                  {([
+                    "Track income and daily expenses.",
+                    "Organise spending with categories and budgets.",
+                    "Set savings goals and monitor progress.",
+                    "Understand spending patterns through financial insights.",
+                    "Manage finances offline, without depending on a constant internet connection.",
+                  ]).map((feature) => (
+                    <View key={feature} style={styles.featureRow}>
+                      <View style={[styles.featureBullet, { backgroundColor: p.accent }]} />
+                      <AppText variant="body" color={p.textSecondary} style={styles.featureCopy}>{feature}</AppText>
+                    </View>
+                  ))}
+                </Surface>
+
+                <Surface style={styles.aboutSection}>
+                  <AppText variant="headline">Credits</AppText>
+                  <AppText variant="bodyMedium" weight="700">Built by Prithvi Veeresh and Raj Tivari</AppText>
+                </Surface>
+
+                <View style={{ gap: Spacing.eight }}>
+                  {([
+                    ["PocketPal Website", "https://priveer007.github.io/PocketPal/", "globe"],
+                    ["Feedback", "https://docs.google.com/forms/d/e/1FAIpQLScaCpfu5523qb_Ck7kdXsqP-pq45AMBB8uyY7_C578hS3HqrQ/viewform", "feedback"],
+                  ] as const).map(([label, url, icon]) => (
+                    <Pressable key={label} accessibilityRole="link" accessibilityLabel={label} onPress={async () => { try { await Linking.openURL(url); } catch { setError(`Could not open ${label}.`); } }} style={[styles.linkButton, { backgroundColor: p.backgroundSelected, borderColor: p.border }]}>
+                      <SymbolView name={{ ios: label === "Feedback" ? "bubble.left" : "globe", android: icon, web: icon }} size={18} tintColor={p.accent} />
+                      <AppText variant="captionMedium" color={p.text} style={{ flex: 1 }}>{label}</AppText>
+                      <SymbolView name={{ ios: "arrow.up.right", android: "open_in_new", web: "open_in_new" }} size={17} tintColor={p.textSecondary} />
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            </SpotlightTarget>
+          ) : null}
+        </Screen>
+      ) : (
+        <LandingSettings name={name} setName={setName} saveName={saveName} openTutorial={openTutorial} preferences={preferences} p={p} notice={notice} error={error} />
+      )}
     </AppScaffold>
+  );
+}
+
+function LandingSettings({
+  name,
+  setName,
+  saveName,
+  openTutorial,
+  preferences,
+  p,
+  notice,
+  error,
+}: {
+  name: string;
+  setName: (value: string) => void;
+  saveName: () => Promise<void>;
+  openTutorial: () => Promise<void>;
+  preferences: ReturnType<typeof useFinance>["preferences"];
+  p: ReturnType<typeof usePalette>;
+  notice: string;
+  error: string;
+}) {
+  const { width } = useWindowDimensions();
+  const columns = width >= 360 ? 2 : 1;
+  const categories: { id: SettingsCategory; title: string; detail: string; icon: { ios: SFSymbol; android: AndroidSymbol; web: AndroidSymbol } }[] = [
+    { id: "budget-spending-mode", title: "Budget, Spending & Mode", detail: "Allowance, spending limits and budget cycles", icon: { ios: "creditcard.fill", android: "account_balance_wallet", web: "account_balance_wallet" } },
+    { id: "alerts", title: "Alerts & Reminders", detail: "Budget alerts and daily check-ins", icon: { ios: "bell.badge.fill", android: "notifications_active", web: "notifications_active" } },
+    { id: "appearance", title: "Appearance & Feel", detail: "Theme, sound and motion", icon: { ios: "paintpalette.fill", android: "palette", web: "palette" } },
+    { id: "data", title: "Data & Offline Backups", detail: "Export, restore and local data", icon: { ios: "externaldrive.fill", android: "database", web: "database" } },
+  ];
+  const categoryRows = Array.from({ length: Math.ceil(categories.length / columns) }, (_, row) =>
+    categories.slice(row * columns, row * columns + columns),
+  );
+  const styleLabel = preferences.visualStyle === "glass" ? `Glass · ${preferences.themeMode === "system" ? "System" : preferences.themeMode === "dark" ? "Dark" : "Light"}` : `Original · ${preferences.themeMode === "system" ? "System" : preferences.themeMode === "dark" ? "Dark" : "Light"}`;
+
+  return (
+    <Screen tutorialScrollRoute="/profile" eyebrow="PocketPal" title="Settings">
+      {notice || error ? (
+        <Surface style={{ padding: Spacing.twelve, backgroundColor: error ? p.warning + "22" : p.accentSoft, borderColor: error ? p.warning : p.accent }}>
+          <AppText variant="captionMedium" color={error ? p.warning : p.accent}>{error || notice}</AppText>
+        </Surface>
+      ) : null}
+      <Surface style={[styles.profileCard, { gap: Spacing.twelve }]}>
+        <View style={[ui.row, { gap: Spacing.twelve }]}>
+          <View style={[styles.avatarLarge, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
+            <AppText variant="headline" color={p.accent}>{(name ? name.slice(0, 1) : "P").toUpperCase()}</AppText>
+          </View>
+          <View style={{ flex: 1, gap: Spacing.eight }}>
+            <AppText variant="eyebrow" color={p.textSecondary}>STUDENT PROFILE</AppText>
+            <View style={[ui.row, { gap: 8 }]}>
+              <TextInput value={name} onChangeText={setName} maxLength={32} placeholder="First name (optional)" placeholderTextColor={p.textSecondary} style={[styles.nameInput, { color: p.text, borderBottomColor: p.border }]} />
+              <Pressable onPress={() => { void saveName(); }} hitSlop={8} accessibilityRole="button" style={ui.textAction}>
+                <AppText variant="captionMedium" color={p.accent}>Save</AppText>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+        <AppText variant="caption" color={p.textSecondary}>Local SQLite · Currency: {preferences.currency}</AppText>
+      </Surface>
+      <SpotlightTarget targetId="profile-appearance-feel">
+        <Surface onPress={() => router.push("/settings/appearance" as RelativePathString)} accessibilityLabel={`App style: ${styleLabel}`} style={styles.appStyleCard}>
+          <View style={[styles.appStyleIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}><SymbolView name={{ ios: "rectangle.on.rectangle", android: "view_quilt", web: "view_quilt" }} size={21} tintColor={p.textSecondary} /></View>
+          <View style={{ flex: 1 }}><AppText variant="bodyMedium" weight="700">App style</AppText></View>
+          <AppText variant="captionMedium" color={p.textSecondary}>{styleLabel}</AppText>
+        </Surface>
+      </SpotlightTarget>
+      <View style={styles.categoryGrid}>
+        {categoryRows.map((row) => (
+          <View key={row[0].id} style={styles.categoryRow}>
+            {row.map((item) => (
+              <SpotlightTarget key={item.id} targetId={`settings-${item.id}`} style={styles.categoryCell}>
+                <Surface onPress={() => router.push(`/settings/${item.id}` as RelativePathString)} accessibilityLabel={item.title} style={styles.categoryCard}>
+                  <View style={[styles.categoryIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
+                    <SymbolView name={item.icon} size={21} tintColor={p.accent} />
+                  </View>
+                  <AppText variant="headline" style={styles.categoryTitle}>{item.title}</AppText>
+                  <AppText variant="caption" color={p.textSecondary} style={styles.categoryDetail}>{item.detail}</AppText>
+                </Surface>
+              </SpotlightTarget>
+            ))}
+          </View>
+        ))}
+      </View>
+      <SpotlightTarget targetId="profile-tutorial">
+        <Surface
+          onPress={() => { void openTutorial(); }}
+          accessibilityLabel="Tutorial. Play the Quick Tour"
+          style={styles.tutorialCard}
+        >
+          <View style={[styles.aboutIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
+            <SymbolView name={{ ios: "book.closed.fill", android: "menu_book", web: "menu_book" }} size={21} tintColor={p.accent} />
+          </View>
+          <View style={{ flex: 1, gap: Spacing.four }}>
+            <AppText variant="headline">Tutorial</AppText>
+            <AppText variant="caption" color={p.textSecondary}>Play the Quick Tour</AppText>
+          </View>
+        </Surface>
+      </SpotlightTarget>
+      <SpotlightTarget targetId="profile-about">
+        <Surface onPress={() => router.push("/settings/about" as RelativePathString)} accessibilityLabel="About this app" style={styles.aboutCard}>
+          <View style={[styles.aboutIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}><SymbolView name={{ ios: "info.circle.fill", android: "info", web: "info" }} size={21} tintColor={p.accent} /></View>
+          <AppText variant="headline" style={{ flex: 1 }}>About this app</AppText>
+        </Surface>
+      </SpotlightTarget>
+    </Screen>
   );
 }
 
@@ -1270,10 +1128,46 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.twelve,
     fontSize: 14,
   },
+  collapsibleHeader: {
+    minHeight: 64,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 16,
+    paddingHorizontal: Spacing.sixteen,
+    paddingVertical: Spacing.twelve,
+    flexDirection: "row",
+    alignItems: "center",
+  },
   appearanceRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.eight,
     padding: Spacing.eight,
+  },
+  budgetModeRow: {
+    flexDirection: "row",
+    gap: Spacing.eight,
+  },
+  budgetModeChip: {
+    flex: 1,
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: Spacing.eight,
+  },
+  previewGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: Spacing.eight,
+  },
+  previewButton: {
+    minWidth: 104,
+    minHeight: 48,
+    paddingHorizontal: Spacing.twelve,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
   appearanceOption: {
     flex: 1,
@@ -1281,6 +1175,26 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+  },
+  volumeTrackTouch: {
+    height: 48,
+    justifyContent: "center",
+  },
+  volumeTrack: {
+    height: 8,
+    borderRadius: 4,
+  },
+  volumeFill: {
+    height: 8,
+    borderRadius: 4,
+  },
+  volumeThumb: {
+    position: "absolute",
+    top: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
   },
   reminderTime: {
     minHeight: 56,
@@ -1291,5 +1205,132 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+  },
+  backButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileCard: {
+    minHeight: 112,
+  },
+  appStyleCard: {
+    minHeight: 72,
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.twelve,
+  },
+  appStyleIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  categoryGrid: {
+    gap: Spacing.twelve,
+  },
+  categoryRow: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: Spacing.twelve,
+  },
+  categoryCell: {
+    flex: 1,
+    minWidth: 0,
+  },
+  categoryCard: {
+    flex: 1,
+    minWidth: 0,
+    minHeight: 148,
+    borderRadius: 20,
+    padding: Spacing.twelve,
+    gap: Spacing.eight,
+  },
+  categoryIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  categoryTitle: {
+    flexShrink: 1,
+  },
+  categoryDetail: {
+    lineHeight: 19,
+    flexShrink: 1,
+  },
+  aboutCard: {
+    minHeight: 72,
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.twelve,
+  },
+  tutorialCard: {
+    minHeight: 72,
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.twelve,
+  },
+  aboutIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowCard: {
+    minHeight: 72,
+    borderRadius: 18,
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  iconContainer: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  aboutIntro: {
+    lineHeight: 24,
+  },
+  aboutSection: {
+    gap: Spacing.eight,
+    borderRadius: 18,
+  },
+  featureRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: Spacing.eight,
+  },
+  featureBullet: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    marginTop: 8,
+  },
+  featureCopy: {
+    flex: 1,
+    lineHeight: 22,
+  },
+  linkButton: {
+    minHeight: 52,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: Spacing.twelve,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: Spacing.eight,
   },
 });

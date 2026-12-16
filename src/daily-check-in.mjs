@@ -65,6 +65,7 @@ export async function reconcileDailyCheckInSchedule({
       hour,
       minute,
       channelId,
+      delivery: 'alarmClock',
     },
   });
 }

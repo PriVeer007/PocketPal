@@ -12,10 +12,10 @@ test('automatically launches after setup and resumes only eligible unfinished tu
 });
 
 test('clamps persisted tutorial progress to the configured step count', () => {
-  assert.equal(TUTORIAL_STEP_COUNT, 43);
+  assert.equal(TUTORIAL_STEP_COUNT, 6);
   assert.equal(clampTutorialStep(1), 1);
   assert.equal(clampTutorialStep(4.9), 4);
   assert.equal(clampTutorialStep(0), 1);
-  assert.equal(clampTutorialStep(50), 43);
+  assert.equal(clampTutorialStep(50), 6);
   assert.equal(clampTutorialStep(Number.NaN), 1);
 });

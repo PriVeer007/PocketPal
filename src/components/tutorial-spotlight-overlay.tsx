@@ -3,7 +3,7 @@ import { BackHandler, Pressable, ScrollView, StyleSheet, View, useWindowDimensio
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, usePathname } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
-import { ActionButton, AppText, ProgressBar, usePalette } from '@/components/app-ui';
+import { ActionButton, AppText, GlassBlurView, ProgressBar, usePalette, useThemeMode, useVisualStyle } from '@/components/app-ui';
 import {
   clearTutorialTargets,
   ensureTutorialTargetVisible,
@@ -51,6 +51,8 @@ function measureInWindow(node: React.ComponentRef<typeof View> | null) {
 
 export function TutorialSpotlightOverlay() {
   const p = usePalette();
+  const mode = useThemeMode();
+  const glass = useVisualStyle() === 'glass';
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const pathname = usePathname();
@@ -358,8 +360,17 @@ export function TutorialSpotlightOverlay() {
           maxHeight: placement.maxHeight,
           backgroundColor: p.backgroundElement,
           borderColor: p.border,
+          overflow: glass ? 'hidden' : 'visible',
         }]}
       >
+        {glass ? (
+          <GlassBlurView
+            pointerEvents="none"
+            intensity={22}
+            tint={mode === 'dark' ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         <View style={styles.progressHeader}>
           <AppText variant="caption" color={p.accent}>{stepIndex + 1} / {TUTORIAL_STEPS.length}</AppText>
           <Pressable

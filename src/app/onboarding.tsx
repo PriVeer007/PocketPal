@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { ActionButton, AppText, Surface, ui, useAccentForeground, usePalette } from '@/components/app-ui';
+import { ActionButton, AppText, Surface, ui, useAccentForeground, usePalette, useVisualStyle } from '@/components/app-ui';
 import { Spacing } from '@/constants/theme';
 import { ScreenMotion } from '@/components/motion';
 import { toMinorUnits } from '@/finance.mjs';
@@ -39,6 +39,7 @@ const cycleOptions: { day: number | null; label: string }[] = [
 export default function OnboardingScreen() {
   const p = usePalette();
   const onAccent = useAccentForeground();
+  const visualStyle = useVisualStyle();
   const { savePreferences } = useFinance();
 
   const [name, setName] = useState('');
@@ -87,7 +88,7 @@ export default function OnboardingScreen() {
   const activeSymbol = currencies.find(([code]) => code === currency)?.[1] ?? currency;
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: p.background }]}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: visualStyle === 'glass' ? 'transparent' : p.background }]}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}

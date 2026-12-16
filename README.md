@@ -1,142 +1,123 @@
 # PocketPal
 
-**A Behavioural Approach to Student Budget Management**
+PocketPal is an offline-first student budgeting application that brings everyday income, expenses, category budgets, allowance cycles, savings goals, and financial insights into one local experience.
 
-PocketPal is an offline-first personal budgeting app for students. It helps people understand where limited or irregular funds go, keep income and spending records, plan around an allowance cycle, and set money aside toward savings goals.
+**Application version:** 1.7.2
+**Android package ID:** `com.pocketpal.studentbudget`
 
-## The problem and project objectives
+## Problem Statement
 
-Students often balance food, transport, study costs, social activities, and savings with limited or irregular income. Without a reliable record of everyday activity, it can be difficult to understand spending patterns or know how much remains available.
+Students often manage irregular income, limited monthly allowances, transport, food, study, social spending, and savings targets with little visibility. Scattered records or manual calculations can make it difficult to know what remains available.
 
-PocketPal aims to make that information understandable and useful without requiring a bank connection or account. It provides transaction history, cycle-aware balances, savings tracking, and reports so users can make their own decisions. It is a record-keeping and budgeting tool, not financial advice.
+## Project Objective
 
-## Features
+PocketPal helps students:
 
-- Record, edit, and review expenses with category, date, reflection, and optional note.
-- Record income from allowance, scholarship, part-time work, freelance work, and other sources.
-- Choose **Monthly Cycle** or **No Fixed Cycle** budgeting.
-- Carry a Monthly Cycle closing balance forward as rollover; eligible income received during a cycle is included in that cycle's available funds.
-- Create savings goals, record contributions and withdrawals, and retain a transaction history when a goal is closed. Money in a savings goal is reserved, not an expense; withdrawing it returns funds to availability.
-- Search and filter activity across expenses, income, savings contributions, withdrawals, and goal closures.
-- Review spending trends, category breakdowns, calendar activity, and behavioural summaries in Insights.
-- Configure budget threshold alerts and a recurring daily check-in reminder on supported Android devices.
-- Follow a 43-step interactive tutorial that uses temporary demo data rather than creating financial database records.
-- Choose system, light, or dark appearance.
-- Keep application records in local SQLite storage and export data for user-managed portability.
+- Record income and everyday expenses.
+- Understand available money in Monthly Cycle or No Fixed Cycle mode.
+- Set category budgets and daily spending targets.
+- Allocate and track savings goals.
+- Review spending trends and category patterns.
+- Keep financial records available offline.
 
-## Screens
+## Design Thinking and Innovation Context
 
-| Screen | Purpose |
-| --- | --- |
-| **Today** | Available balance, cycle progress, pacing, activity preview, and spending trend. |
-| **Activity** | Search and filter expense, income, and savings history; edit or remove supported records. |
-| **Insights** | Trends, category spending, calendar activity, savings activity, and behavioural summaries. |
-| **Savings Goals** | Track goal balances, targets, contributions, withdrawals, and closures. |
-| **Profile & Settings** | Manage profile, budget mode, allowance, category limits, reminders, theme, and data exports. |
-| **Tutorial** | Practise common flows in an isolated demonstration. |
+PocketPal was developed as a Design Thinking and Innovation project based on an everyday student budgeting problem: many students struggle to track spending, plan monthly allowances, and save consistently. The app turns that problem into a practical offline-first tool centred on clear balances, useful records, and accessible feedback.
 
-## Technology stack
+## Key Features
 
-Versions below are the versions declared in `package.json`.
+- Expense and income entry, editing, deletion, category selection, dates, reflections, and notes.
+- Monthly Cycle and No Fixed Cycle budgeting with preserved transaction history.
+- Monthly allowance, category budgets, cycle reset day, and adaptive or fixed daily pacing.
+- Savings goals with allocations, withdrawals, closed-goal history, and ledger reconciliation.
+- Activity history across expenses, income, and savings.
+- Spending trends, category breakdowns, calendars, savings summaries, and Spending Style insights.
+- Profile, system/light/dark appearance, Original/Glass themes, sound, haptics, and animation preferences.
+- Budget notifications, in-app budget alerts, daily check-in reminders, and notification permission controls.
+- A six-stop interactive Quick Tour with isolated demo data.
+- Offline JSON backup and restore plus expense CSV export.
 
-- **React Native 0.88** and **React 19** for the application UI.
-- **Expo SDK 58** and **Expo Router** for Expo tooling and file-based navigation.
-- **TypeScript 6** for typed application code and **JavaScript ES modules** for shared finance, tutorial, and test utilities.
-- **Expo SQLite** for on-device persistence.
-- **React Native Reanimated** for UI motion and **React Native SVG** for charts and tutorial overlays.
-- Expo modules for notifications, symbols, image, splash screen, system UI, and web browser integration.
-- React Native gesture handling, safe-area context, and community date/time picker.
-- Node.js built-in test runner and `node:sqlite` for utility and isolated database tests.
+## Technology Stack
 
-## Application architecture
+Declared in `package.json`:
 
-### Navigation
+- Expo SDK 58.1 and Expo Router
+- React Native 0.88.1
+- React 19.3
+- TypeScript 6
+- Expo SQLite
+- React Native Reanimated and Worklets
+- React Native Skia
+- React Native SVG
+- Expo Notifications, Audio, Blur, Linear Gradient, Haptics, Symbols, Linking, and Splash Screen
+- React Native Gesture Handler
+- React Native Safe Area Context
+- Community React Native DateTimePicker
+- Node.js built-in test runner
 
-Expo Router routes live in [`src/app/`](./src/app/); `src/app/_layout.tsx` provides the database context, navigation theme, notification handling, and tutorial overlay. The main routes include Today (`index.tsx`), Activity, Insights, Goals, Profile, transaction and goal forms, onboarding, tutorial, and JSON restore.
+## Architecture Overview
 
-### State and persistence
+- `src/app/` contains Expo Router screens and route layouts.
+- `src/components/` contains shared UI, charts, motion, glass surfaces, and tutorial overlays.
+- `src/store.tsx` owns SQLite access, application state, migrations, preference persistence, and record mutations.
+- `src/finance.mjs` contains shared financial calculations, reporting helpers, CSV generation, and backup validation.
+- `src/notifications.ts` manages Android notification channels and reminder scheduling.
+- `src/tutorial-*.mjs` contains the tutorial engine, demo state, and spotlight targets.
+- `src/fx/` contains sound and haptic integrations.
+- `android/` contains the native Android Gradle project.
+- `assets/` contains icons and bundled sound assets.
 
-[`src/store.tsx`](./src/store.tsx) owns the SQLite provider, application state, persistence operations, and financial record mutations. It initializes and migrates the database from schema migration 1 through 14 using SQLite's `user_version` and a `schema_migrations` history table. The current schema includes:
+## Offline-First Data Storage
 
-- Preferences, including profile, currency, allowance, cycle mode, rollover state, theme, pacing, and notification settings.
-- Separate expense and income tables.
-- Savings goals and a goal transaction ledger, with goal closures retained as records.
-- Category budgets and zero-spend-day records.
-- Budget-alert monitoring and event/queue tables.
+PocketPal stores preferences and financial records in a local SQLite database named `pocketpal.db`. It does not require a PocketPal account, bank credentials, or cloud synchronization.
 
-[`src/finance.mjs`](./src/finance.mjs) contains shared currency formatting, cycle and No Fixed Cycle calculations, rollover, goal-ledger reconciliation, activity construction, reporting helpers, CSV generation, and JSON backup validation/generation. The same finance helpers are used by application code and tests.
+JSON exports and CSV exports leave the app only through the device share flow selected by the user. Exported files can contain sensitive financial information and are not encrypted by PocketPal.
 
-Shared mobile UI, theme-aware components, charts, and tutorial spotlight registration live in [`src/components/`](./src/components/). Theme tokens are in `src/constants/theme.ts`. Tutorial steps, state, demo records, and spotlight geometry are implemented in dedicated `src/tutorial-*.mjs` modules; tutorial financial activity is kept in memory and restored/cleared when the tutorial ends.
+## Financial and Savings Model
 
-## Financial behaviour
+Transaction values use integer minor currency units for consistent calculations. Monthly Cycle availability combines allowance, rollover, eligible income, expenses, and net savings activity. No Fixed Cycle uses an opening balance and applies later income, expenses, and savings-ledger activity.
 
-All transaction values are stored as integer minor currency units. Income and expenses are separate records and remain separate in the ledger.
+Savings allocations reserve money rather than becoming expenses. Savings withdrawals restore available funds. The goal ledger preserves savings activity and closed-goal history.
 
-### Monthly Cycle
+## Themes and Appearance
 
-The current cycle's opening funds are calculated from the allowance, stored rollover, and eligible income received during the cycle:
+PocketPal supports:
 
-```text
-opening funds = monthly allowance + previous rollover + eligible cycle income
-available balance = opening funds - cycle expenses - net savings activity
-net savings activity = savings contributions - savings withdrawals
-```
+- System, Light, and Dark theme modes.
+- Original solid surfaces.
+- Glass Light and Glass Dark translucent surfaces.
+- Full, Reduced, and Off animation preferences.
+- Adjustable sound effects, haptic feedback, and celebrations.
 
-The rollover calculation advances the closing balance into the next cycle. It accounts for the previous rollover, allowance, cycle income, expenses, and net savings activity so the same income or rollover is not added twice. The user's cycle start day and scheduled mode transitions are preserved.
+## Notifications and Reminders
 
-Adaptive and fixed pacing affect daily guidance; they do not change the underlying transaction records. Zero-spend days support pacing and activity features and are not converted into expenses.
+Android notification channels and budget thresholds are managed locally. Users can configure:
 
-### No Fixed Cycle
+- Budget notifications.
+- In-app budget alerts.
+- A daily check-in reminder.
+- Reminder time.
+- Exact alarm permission where supported.
 
-No Fixed Cycle starts from a stored opening balance and applies only income, expenses, and goal-ledger transactions newer than their respective saved record-ID cutoffs:
+Notification permission is requested only when enabled actions require it.
 
-```text
-available balance = opening balance + new income - new expenses
-                    - new savings contributions + new savings withdrawals
-```
+## Backup and Restore
 
-Savings contributions reserve funds; they are not expenses. Withdrawals reduce the net reservation and restore availability; they are not income. Closing a goal records a withdrawal for any remaining balance and retains its activity history.
+JSON backup is the supported full-data export. It includes preferences, expenses, incomes, savings goals and ledger entries, budgets, and zero-spend records. JSON restore validates and previews data before replacing local collections.
 
-## Backup and data portability
+CSV export contains expense records only and is not a full backup or import format.
 
-Exports use the device's share sheet. JSON restore is available in Profile & Settings and replaces local application collections after validation and user confirmation. **Back up the current data before restoring**; restore is not a merge.
+Preserve a working JSON backup before restoring data. JSON exports are user-managed files and are not password-protected.
 
-### JSON backup and restore
+## Installation and Development
 
-The version 1 JSON format contains app/format metadata, preferences, expenses, incomes, goals, category budgets, zero-spend days, and goal-ledger transactions. Preferences include currency, budget mode, allowance and cycle settings, no-cycle balance/cutoffs, monthly rollover state, theme/pacing, and budget-alert/daily-reminder settings. IDs and supported record details are retained.
+Requirements:
 
-The JSON `version`/`schemaVersion` value (currently `1`) is the backup format version; it is separate from the SQLite migration number (currently `14`). Tutorial completion/progress is deliberately device-local and is not included. OS-scheduled notifications and internal budget-alert delivery/event state are not exported.
+- Node.js and npm.
+- Android SDK and build tools for native Android development.
+- A configured Android emulator or USB-connected device.
 
-The restore screen validates the JSON, previews record counts, and asks before replacing data. Core version 1 fields include preferences, expenses, goals, and budgets. Some older version 1 backups may omit newer collections: absent incomes and zero-spend days restore as empty collections; an absent savings ledger is treated as a legacy goal-balance format and positive saved balances are represented as labelled opening-balance ledger entries because their original transaction history is unavailable. Existing bundled version 1 backup files are covered by compatibility tests.
-
-Database replacement operations run in a SQLite transaction. The app also keeps an in-memory pre-restore snapshot for its application-level recovery path. As with any local database, process termination or device/storage failure cannot be treated as a guaranteed rollback.
-
-### Synthetic presentation backup
-
-[`demo-backups/presentation-demo-backup.json`](./demo-backups/presentation-demo-backup.json) is a fictional INR student ledger for demonstrations and testing. Its date range is **October 20, 2026 through December 6, 2026** (**48 consecutive calendar days**, crossing month boundaries). It contains **115 qualifying income and expense transactions**: 104 expenses and 11 income records. Daily transaction counts range from **2 to 4**; **every date has at least two** actual income or expense records. The dataset includes Allowance, Scholarship, Part-time work, Freelance, Other, and a custom Design award income source. These figures are validated by the backup test suite and the dataset can be regenerated with `node demo-backups/build_presentation_backup.mjs`. No zero-spend records are claimed for this dataset.
-
-### CSV export
-
-CSV is **expense reporting/export only**. There is no CSV import and CSV is not a full application backup. The columns, in order, are:
-
-```text
-ID, Date, Title, Category, Amount, Currency, Reflection, Note
-```
-
-Rows use the stored occurrence date and formatted currency amount. CSV does not include income, savings ledger entries, goals, preferences, budgets, zero-spend days, or notification settings; use JSON for supported full application portability. Text cells are quoted and escaped, records use CRLF separators, and potentially dangerous spreadsheet formula prefixes in text are neutralized.
-
-### Handling exported files
-
-Exports can contain sensitive personal and financial information. Store them somewhere private, preserve the original before restoring, and verify representative records after an import. The JSON format is not encrypted or password-protected by PocketPal; file security depends on where the user saves or shares it.
-
-## Installation and development
-
-### Prerequisites
-
-- Node.js and npm (the test suite requires built-in `node:sqlite`; validation was run on Node v24.19.0).
-- For local Android runs: Android SDK/build tools and a configured emulator or connected device, plus the required Java/Gradle environment.
-
-Install the locked project dependencies:
+Install dependencies:
 
 ```sh
 npm install
@@ -148,63 +129,53 @@ Start the Expo development server:
 npm start
 ```
 
-Start the web target:
+Start the web preview:
 
 ```sh
 npm run web
 ```
 
-Run the Android app locally with the configured Android SDK:
+Run the Android project locally:
 
 ```sh
 npm run android
 ```
 
-This invokes `expo run:android`; it is a local native run/build command and requires Android tooling. Native device testing and release builds are not performed by the JavaScript test commands.
-
-## Testing and validation
-
-Project scripts and relevant checks:
+## Validation
 
 ```sh
-npm test -- --runInBand
-npx tsc --noEmit
-npx expo lint
-npx expo-doctor
+npm run typecheck
+npm run lint
+npm test
 git diff --check
 ```
 
-The Node test suite covers finance calculations, budget-mode transitions, monthly rollover, savings-ledger reconciliation, JSON validation and isolated backup round trips, CSV formatting, notification scheduling, and tutorial state/demo isolation. The backup tests use in-memory SQLite databases; no production user database is used. Expo Doctor checks the installed Expo package compatibility and may report declared dependency-version mismatches.
+The test suite covers financial calculations, monthly and no-cycle behavior, backup and restore compatibility, CSV formatting, notifications, tutorial state, and Spending Style classification.
 
-## Project structure
+## Android Build
 
-```text
-src/
-  app/                  Expo Router screens and route layouts
-  components/           Shared UI, charts, motion, and tutorial overlay
-  constants/            Theme and design tokens
-  finance.mjs           Financial calculations, CSV/JSON helpers
-  store.tsx             SQLite schema, migrations, and application state
-  notifications.ts      Android notification integration
-  tutorial-*.mjs        Tutorial steps, state, demo data, and spotlights
-  *.test.mjs             Finance, backup, mode, reminder, and tutorial tests
-android/                 Android Gradle project and wrapper
-assets/images/           App icons and image assets
-demo-backups/            Example JSON backup files
-demo-data/                Demonstration dataset
-package.json              Dependencies and development scripts
-app.json                  Expo app and plugin configuration
-eas.json                  EAS build profiles
+The native Android project is located in `android/`. The application package is `com.pocketpal.studentbudget`.
+
+Use EAS for cloud Android builds:
+
+```sh
+npx eas-cli@latest build --platform android --profile production
 ```
 
-## Contributors and credits
+Use the local Android run command only when Android SDK tooling is configured:
 
-The in-app About screen credits **Team PocketPal**, with **Raj Tivari** for frontend and **Prithvi Veeresh** for backend.
+```sh
+npm run android
+```
 
-## Limitations and future scope
+## Team Credits
 
-Implemented portability consists of JSON backup/restore and expense-only CSV export. CSV import, automatic backups, accounts, cloud synchronization, bank connections, and shared budgets are not implemented. They are possible future improvements, not current features. JSON exports are not encrypted by the app.
+Built by **Prithvi Veeresh and Raj Tivari**
 
-## Privacy and data storage
+## Project Website
 
-Financial records are stored in the app's local SQLite database. PocketPal does not require an account or bank credentials, and no PocketPal cloud synchronization service is implemented. Android notifications are scheduled locally through the platform notification APIs. Exported data leaves the app only when the user chooses a destination in the system share flow or uses the restore screen. The app does not provide database encryption or password protection for exported JSON.
+https://priveer007.github.io/PocketPal/
+
+## Feedback
+
+https://docs.google.com/forms/d/e/1FAIpQLScaCpfu5523qb_Ck7kdXsqP-pq45AMBB8uyY7_C578hS3HqrQ/viewform

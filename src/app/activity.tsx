@@ -21,6 +21,7 @@ import { buildActivityRecords, describeActivityRecord, formatMoney, incomeSource
 import type { ActivityRecord } from '@/finance.mjs';
 import { CATEGORIES, Category, Expense, useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
+import { playPocketPalSound } from '@/fx/sound-manager';
 import { Spacing } from '@/constants/theme';
 import { MotionEntrance } from '@/components/motion';
 
@@ -115,6 +116,7 @@ export default function ActivityScreen() {
           style: 'destructive',
           onPress: () => {
             void removeExpense(item.id).then(() => {
+              playPocketPalSound('delete', preferences.soundEffectsEnabled, preferences.soundVolume);
               if (tutorialMode) markTutorialAction('delete-demo-expense');
             }).catch(() => {
               Alert.alert('Could Not Remove Spend', 'Please try again.');
@@ -136,6 +138,7 @@ export default function ActivityScreen() {
           style: 'destructive',
           onPress: () => {
             void removeIncome(income.id).then(() => {
+              playPocketPalSound('delete', preferences.soundEffectsEnabled, preferences.soundVolume);
               if (tutorialMode) markTutorialAction('delete-demo-income');
             }).catch(() => {
               Alert.alert('Could Not Delete Income', 'Please try again.');

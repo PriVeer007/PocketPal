@@ -5,7 +5,8 @@ import { ActionButton, AppText, Screen, SpotlightTarget, Surface, ui, usePalette
 import { formatMoney, reconcileGoalBalances, toMinorUnits } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
-import { hapticFinancialSuccess } from '@/components/motion';
+import { playPocketPalSound } from '@/fx/sound-manager';
+import { triggerHaptic } from '@/fx/haptics-manager';
 
 export default function AddToGoalScreen() {
   const p = usePalette();
@@ -51,7 +52,20 @@ export default function AddToGoalScreen() {
     setSaving(true);
     try {
       await addToGoal(goal.id, minor);
-      if (!tutorialMode) void hapticFinancialSuccess('goal');
+      const completing = savedMinor + minor >= goal.targetMinor;
+      const milestoneReached =
+        !completing &&
+        [0.25, 0.5, 0.75].some(
+          (milestone) =>
+            savedMinor < goal.targetMinor * milestone &&
+            savedMinor + minor >= goal.targetMinor * milestone,
+        );
+      playPocketPalSound(
+        completing ? 'goal_complete' : milestoneReached ? 'goal_milestone' : 'savings_allocate',
+        preferences.soundEffectsEnabled,
+        preferences.soundVolume
+      );
+      void triggerHaptic(completing ? 'success' : 'selection', preferences.hapticsEnabled);
       if (tutorialMode) markTutorialAction('allocate-demo-savings');
       router.back();
     } catch {

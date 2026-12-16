@@ -2,12 +2,11 @@ import React, { useEffect } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from 'react-native-reanimated';
 import { SymbolView } from 'expo-symbols';
-import { AppText, Surface, ui, useAccentForeground, usePalette, useThemeMode } from '@/components/app-ui';
+import { AppText, GlassBlurView, Surface, ui, useAccentForeground, usePalette, useThemeMode } from '@/components/app-ui';
 import { formatMoney } from '@/finance.mjs';
 import type { BudgetAlert } from '@/store';
 import { Spacing } from '@/constants/theme';
 import { Motion } from '@/components/motion';
-import { BlurView } from 'expo-blur';
 
 export function BudgetAlertModal({
   alert,
@@ -55,7 +54,7 @@ export function BudgetAlertModal({
 
   return (
     <Modal visible transparent animationType="none" onRequestClose={onDismiss}>
-      <BlurView intensity={24} tint={themeMode === 'dark' ? 'dark' : 'light'} style={styles.backdrop}>
+      <GlassBlurView intensity={24} tint={themeMode === 'dark' ? 'dark' : 'light'} style={styles.backdrop}>
         <Animated.View style={surfaceStyle}>
           <Surface style={[styles.modal, { borderColor: accent }]}>
             <View style={[styles.icon, { backgroundColor: accent + '22' }]}>
@@ -93,7 +92,7 @@ export function BudgetAlertModal({
             </View>
           </Surface>
         </Animated.View>
-      </BlurView>
+      </GlassBlurView>
     </Modal>
   );
 }

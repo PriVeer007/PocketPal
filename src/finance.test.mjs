@@ -1226,15 +1226,15 @@ test('backup restoration preserves income, expenses, and net savings reservation
   assert.equal(restoredSummary.availableMinor, 0);
 });
 
-test('tutorial state is kept device-local and is not included in financial backups', () => {
+test('tutorial completion state is included in portable PocketPal backups', () => {
   const backup = JSON.parse(generateBackupJSON({
     name: 'Student',
     currency: 'INR',
     tutorialStatus: 'completed',
     tutorialStep: 7,
   }, [], [], {}));
-  assert.equal(Object.hasOwn(backup.preferences, 'tutorialStatus'), false);
-  assert.equal(Object.hasOwn(backup.preferences, 'tutorialStep'), false);
+  assert.equal(backup.preferences.tutorialStatus, 'completed');
+  assert.equal(backup.preferences.tutorialStep, 7);
 });
 
 test('reconciles goal balances from ledger entries instead of cached balances', () => {
@@ -1452,7 +1452,9 @@ test('spending profiles classify deterministic supported personas', () => {
   assert.equal(savvy.persona.id, 'savvy-saver');
 
   const inconsistent = calculateSpendingProfile({
-    expenses: [1, 5, 8, 12, 20].map((day) => expense(day, 1000, 'Other')),
+    expenses: [1, 3, 5, 8, 12, 15, 18, 20].map((day, index) =>
+      expense(day, index % 2 === 0 ? 400 : 5000, 'Other')
+    ),
     from,
     to,
     trend: [
@@ -1460,9 +1462,90 @@ test('spending profiles classify deterministic supported personas', () => {
       { amountMinor: 5000 },
       { amountMinor: 100 },
       { amountMinor: 5000 },
+      { amountMinor: 100 },
+      { amountMinor: 5000 },
+      { amountMinor: 100 },
+      { amountMinor: 5000 },
     ],
   });
   assert.equal(inconsistent.persona.id, 'inconsistent');
+});
+
+test('spending profiles avoid persona instability for ordinary and changing histories', () => {
+  const from = new Date(2026, 10, 1);
+  const to = new Date(2026, 10, 30);
+  const expense = (day, amountMinor, category, reflection = 'Needed') => ({
+    amountMinor,
+    category,
+    occurredAt: new Date(2026, 10, day, 12).toISOString(),
+    reflection,
+  });
+
+  const regularDiverse = calculateSpendingProfile({
+    expenses: [
+      expense(1, 1000, 'Food'),
+      expense(3, 1000, 'Transport'),
+      expense(5, 1100, 'Study'),
+      expense(8, 950, 'Social'),
+      expense(12, 1050, 'Shopping'),
+      expense(15, 1000, 'Food'),
+      expense(18, 1000, 'Transport'),
+      expense(22, 1000, 'Study'),
+      expense(26, 1050, 'Social'),
+    ],
+    from,
+    to,
+    trend: [
+      { amountMinor: 2000 },
+      { amountMinor: 2100 },
+      { amountMinor: 1950 },
+      { amountMinor: 2050 },
+      { amountMinor: 2000 },
+      { amountMinor: 2100 },
+    ],
+  });
+  assert.equal(regularDiverse.status, 'ready');
+  assert.equal(regularDiverse.persona.id, 'balanced');
+  assert.notEqual(regularDiverse.persona.id, 'inconsistent');
+
+  const frequentBudgetConscious = calculateSpendingProfile({
+    expenses: [
+      expense(1, 500, 'Food'), expense(3, 500, 'Food'),
+      expense(5, 500, 'Transport'), expense(7, 500, 'Transport'),
+      expense(9, 500, 'Study'), expense(11, 500, 'Study'),
+      expense(13, 500, 'Social'), expense(15, 500, 'Social'),
+      expense(17, 500, 'Shopping'), expense(19, 500, 'Shopping'),
+      expense(21, 500, 'Food'), expense(23, 500, 'Transport'),
+    ],
+    from,
+    to,
+    allowanceMinor: 12000,
+    savingsTransactions: [
+      { kind: 'deposit', amountMinor: 2500, occurredAt: new Date(2026, 10, 10).toISOString() },
+    ],
+  });
+  assert.equal(frequentBudgetConscious.status, 'ready');
+  assert.equal(frequentBudgetConscious.persona.id, 'savvy-saver');
+
+  const changingBehaviour = calculateSpendingProfile({
+    expenses: [
+      expense(1, 300, 'Food'), expense(2, 300, 'Food'),
+      expense(3, 300, 'Food'), expense(4, 300, 'Food'),
+      expense(5, 300, 'Food'), expense(20, 4000, 'Shopping'),
+    ],
+    from,
+    to,
+  });
+  assert.equal(changingBehaviour.status, 'ready');
+  assert.equal(changingBehaviour.persona.id, 'category-concentrated');
+
+  const sparse = calculateSpendingProfile({
+    expenses: [expense(3, 1000, 'Food'), expense(4, 1000, 'Food')],
+    from,
+    to,
+  });
+  assert.equal(sparse.status, 'insufficient-data');
+  assert.equal(sparse.persona, null);
 });
 
 test('income and savings are excluded from spending profile expenditure', () => {

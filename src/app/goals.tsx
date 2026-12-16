@@ -16,6 +16,7 @@ import {
 } from '@/components/app-ui';
 import { allowanceProgress, formatMoney, reconcileGoalBalances } from '@/finance.mjs';
 import { Goal, useFinance } from '@/store';
+import { playPocketPalSound } from '@/fx/sound-manager';
 import { Spacing } from '@/constants/theme';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -41,6 +42,7 @@ export default function GoalsScreen() {
           style: 'destructive',
           onPress: () => {
             void removeGoal(goal.id).then(() => {
+              playPocketPalSound('delete', preferences.soundEffectsEnabled, preferences.soundVolume);
               if (tutorialMode) markTutorialAction('delete-demo-goal');
             }).catch(() => {
               Alert.alert('Could Not Remove Goal', 'Please try again.');

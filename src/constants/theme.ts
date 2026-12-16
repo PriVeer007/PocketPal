@@ -16,6 +16,10 @@ export type ColorPalette = {
   chartGrid: string;
   chartBar: string;
   chartBarSecondary: string;
+  positive: string;
+  expense: string;
+  savings: string;
+  destructive: string;
 };
 
 export const Colors: Record<ThemeMode, ColorPalette> = {
@@ -32,6 +36,10 @@ export const Colors: Record<ThemeMode, ColorPalette> = {
     chartGrid: '#E7EBE4',
     chartBar: '#215A4C',
     chartBarSecondary: '#94B4A9',
+    positive: '#237A52',
+    expense: '#A24F3B',
+    savings: '#8A6B1C',
+    destructive: '#A83E36',
   },
   dark: {
     text: '#E5ECE7',
@@ -46,6 +54,49 @@ export const Colors: Record<ThemeMode, ColorPalette> = {
     chartGrid: '#1D241F',
     chartBar: '#4A9A7C',
     chartBarSecondary: '#2B4237',
+    positive: '#72C39C',
+    expense: '#D58A76',
+    savings: '#D8B65A',
+    destructive: '#E29A91',
+  },
+};
+
+export const GlassColors: Record<ThemeMode, ColorPalette> = {
+  light: {
+    text: '#10271B',
+    background: 'rgba(220,238,225,0.42)',
+    backgroundElement: 'rgba(246,255,248,0.64)',
+    backgroundSelected: 'rgba(34,112,68,0.14)',
+    textSecondary: '#3E5D4A',
+    accent: '#145E39',
+    accentSoft: 'rgba(38,125,72,0.14)',
+    border: 'rgba(31,91,55,0.22)',
+    warning: '#9E4D2B',
+    chartGrid: 'rgba(37,91,58,0.16)',
+    chartBar: '#26734A',
+    chartBarSecondary: 'rgba(69,145,98,0.68)',
+    positive: '#237A52',
+    expense: '#A24F3B',
+    savings: '#8A6B1C',
+    destructive: '#A83E36',
+  },
+  dark: {
+    text: '#EDF8F0',
+    background: 'rgba(2,5,3,0.56)',
+    backgroundElement: 'rgba(12,24,17,0.76)',
+    backgroundSelected: 'rgba(76,158,105,0.22)',
+    textSecondary: '#A7BBAE',
+    accent: '#83E3A7',
+    accentSoft: 'rgba(71,165,104,0.20)',
+    border: 'rgba(151,221,174,0.20)',
+    warning: '#E8A078',
+    chartGrid: 'rgba(145,203,161,0.16)',
+    chartBar: '#67CC91',
+    chartBarSecondary: 'rgba(86,154,111,0.66)',
+    positive: '#8AE0AC',
+    expense: '#E29A87',
+    savings: '#E0C27A',
+    destructive: '#E99B92',
   },
 };
 
