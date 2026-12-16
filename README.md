@@ -1,6 +1,9 @@
 # PocketPal
 
 PocketPal is an offline-first student budgeting application that brings everyday income, expenses, category budgets, allowance cycles, savings goals, and financial insights into one local experience.
+[![Architecture diagram](https://gitdiagram.com/diagram-badge.svg)](https://gitdiagram.com/priveer007/pocketpal?utm_source=readme&utm_medium=badge)
+
+**A Behavioural Approach to Student Budget Management**
 
 **Application version:** 1.7.2
 **Android package ID:** `com.pocketpal.studentbudget`
@@ -41,19 +44,8 @@ PocketPal was developed as a Design Thinking and Innovation project based on an 
 
 Declared in `package.json`:
 
-- Expo SDK 58.1 and Expo Router
-- React Native 0.88.1
-- React 19.3
-- TypeScript 6
-- Expo SQLite
-- React Native Reanimated and Worklets
-- React Native Skia
-- React Native SVG
-- Expo Notifications, Audio, Blur, Linear Gradient, Haptics, Symbols, Linking, and Splash Screen
-- React Native Gesture Handler
-- React Native Safe Area Context
-- Community React Native DateTimePicker
-- Node.js built-in test runner
+
+### Navigation
 
 ## Architecture Overview
 
@@ -170,11 +162,12 @@ npm run android
 
 ## Team Credits
 
-Built by **Prithvi Veeresh and Raj Tivari**
+Credits **Team PocketPal**, with **Raj Tivari** for frontend and **Prithvi Veeresh** for backend.
 
 ## Project Website
 
-https://priveer007.github.io/PocketPal/
+Implemented portability consists of JSON backup/restore and expense-only CSV export. CSV import, automatic backups, accounts, cloud synchronization, bank connections, and shared budgets are not implemented. They are possible future improvements, not current features. JSON exports are not encrypted by the app.
+Cloud synchronisation, bank connections, cross-device accounts, and shared household/student budgets are not currently implemented. These are possible future directions, not current features. They may not be implemented due to our offline-first principle, but can be discussed in the future.
 
 ## Feedback
 
