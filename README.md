@@ -163,7 +163,7 @@ npm run android
 
 ## Team Credits
 
-Credits **Team PocketPal**, with **Raj Tivari** for frontend and **Prithvi Veeresh** for backend.
+**Prithvi Veeresh** and **Raj Tivari** 
 
 ## Project Website
 
