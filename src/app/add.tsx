@@ -26,7 +26,8 @@ import { CYCLE_BUDGET_TOP_UP_SOURCE, localDateKey, toMinorUnits, validateExpense
 import { CATEGORIES, Category, Reflection, useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 import { Spacing } from '@/constants/theme';
-import { hapticFinancialSuccess } from '@/components/motion';
+import { playPocketPalSound } from '@/fx/sound-manager';
+import { triggerHaptic } from '@/fx/haptics-manager';
 
 const reflections: readonly Reflection[] = ['Planned', 'Spontaneous', 'Needed', 'Just wanted it'] as const;
 
@@ -83,7 +84,8 @@ export default function AddExpenseScreen() {
           occurredAt: incomeDate.toISOString(),
           note: note.trim().slice(0, 160) || null,
         });
-        if (!tutorialMode) void hapticFinancialSuccess('transaction');
+        playPocketPalSound('transaction_income', preferences.soundEffectsEnabled, preferences.soundVolume);
+        void triggerHaptic('success', preferences.hapticsEnabled);
         if (tutorialMode) markTutorialAction('submit-demo-income');
         router.back();
       } catch {
@@ -152,7 +154,8 @@ export default function AddExpenseScreen() {
         reflection,
         note: note.trim().slice(0, 160) || null,
       });
-      if (!tutorialMode) void hapticFinancialSuccess('transaction');
+      playPocketPalSound('transaction_expense', preferences.soundEffectsEnabled, preferences.soundVolume);
+      void triggerHaptic('success', preferences.hapticsEnabled);
       if (tutorialMode) markTutorialAction('submit-demo-expense');
       router.back();
     } catch {

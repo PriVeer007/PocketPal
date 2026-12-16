@@ -17,16 +17,21 @@ import {
   ViewStyle,
 } from 'react-native';
 import type { ScrollViewInstance } from 'react-native';
+import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import Animated, {
   useAnimatedProps,
+  useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withRepeat,
+  withSequence,
   withTiming,
 } from 'react-native-reanimated';
 import type { SharedValue } from 'react-native-reanimated';
-import { ColorPalette, Colors, Fonts, Spacing, ThemeMode, Typography } from '@/constants/theme';
+import { ColorPalette, Colors, Fonts, GlassColors, Spacing, ThemeMode, Typography } from '@/constants/theme';
 import { calculateLoggingStreak, categoryColor, currencyDigits, formatMoney, monthCalendarData } from '@/finance.mjs';
 import { Category, Expense, useFinance } from '@/store';
 import { Motion, MotionBar, MotionEntrance, MotionPressable, MotionProgress, MotionSelectedView, ScreenMotion } from '@/components/motion';
@@ -87,7 +92,167 @@ export function useThemeMode(): ThemeMode {
 
 export function usePalette(): ColorPalette {
   const mode = useThemeMode();
-  return Colors[mode];
+  const { preferences } = useFinance();
+  return preferences.visualStyle === 'glass' ? GlassColors[mode] : Colors[mode];
+}
+
+export function useVisualStyle(): 'original' | 'glass' {
+  const { preferences } = useFinance();
+  return preferences.visualStyle;
+}
+
+export function GlassBlurView({
+  intensity,
+  tint,
+  style,
+  pointerEvents,
+  children,
+}: PropsWithChildren<{
+  intensity: number;
+  tint: 'light' | 'dark';
+  style?: ViewStyle;
+  pointerEvents?: 'auto' | 'none' | 'box-none' | 'box-only';
+}>) {
+  const visualStyle = useVisualStyle();
+
+  if (visualStyle !== 'glass') {
+    return (
+      <View pointerEvents={pointerEvents} style={style}>
+        {children}
+      </View>
+    );
+  }
+
+  if (Platform.OS === 'android') {
+    const fallbackBackground =
+      StyleSheet.flatten(style)?.backgroundColor ??
+      (tint === 'dark' ? 'rgba(8,15,10,0.3)' : 'rgba(255,255,255,0.3)');
+    return (
+      <View
+        pointerEvents={pointerEvents}
+        style={[style, { backgroundColor: fallbackBackground }]}
+      >
+        {children}
+      </View>
+    );
+  }
+
+  return (
+    <BlurView
+      intensity={intensity}
+      tint={tint}
+      pointerEvents={pointerEvents}
+      style={style}
+    >
+      {children}
+    </BlurView>
+  );
+}
+
+export function GlassAtmosphere() {
+  const visualStyle = useVisualStyle();
+  const mode = useThemeMode();
+  const { preferences } = useFinance();
+  const reducedMotion = useReducedMotion();
+  const driftA = useSharedValue(0);
+  const driftB = useSharedValue(0);
+
+  useEffect(() => {
+    if (
+      visualStyle !== 'glass' ||
+      preferences.animationMode === 'off' ||
+      preferences.animationMode === 'reduced' ||
+      reducedMotion
+    ) {
+      driftA.value = 0;
+      driftB.value = 0;
+      return;
+    }
+    driftA.value = withRepeat(
+      withSequence(
+        withTiming(18, { duration: 9000 }),
+        withTiming(-12, { duration: 9000 })
+      ),
+      -1,
+      true
+    );
+    driftB.value = withRepeat(
+      withSequence(
+        withTiming(-14, { duration: 11000 }),
+        withTiming(16, { duration: 11000 })
+      ),
+      -1,
+      true
+    );
+  }, [driftA, driftB, preferences.animationMode, reducedMotion, visualStyle, mode]);
+
+  const orbAStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: driftA.value }, { translateY: driftB.value }],
+  }));
+  const orbBStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: driftB.value }, { translateY: driftA.value }],
+  }));
+
+  if (visualStyle !== 'glass') return null;
+
+  const background = mode === 'dark'
+    ? ['#020403', '#050A07', '#08130B']
+    : ['#BBDAC5', '#D0E6D7', '#E4EBDD'];
+  const orbColors = mode === 'dark'
+    ? ['rgba(91,190,126,0.25)', 'rgba(38,130,78,0.17)']
+    : ['rgba(54,151,87,0.33)', 'rgba(22,99,59,0.20)'];
+
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      <LinearGradient
+        colors={background as [string, string, ...string[]]}
+        locations={[0, 0.58, 1]}
+        start={{ x: 0.1, y: 0 }}
+        end={{ x: 0.9, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            width: 300,
+            height: 300,
+            borderRadius: 150,
+            left: -110,
+            top: 70,
+          },
+          orbAStyle,
+        ]}
+      >
+        <LinearGradient
+          colors={[orbColors[0], 'rgba(0,0,0,0)']}
+          start={{ x: 0.2, y: 0.2 }}
+          end={{ x: 0.8, y: 0.8 }}
+          style={{ flex: 1, borderRadius: 150 }}
+        />
+      </Animated.View>
+      <Animated.View
+        style={[
+          {
+            position: 'absolute',
+            width: 260,
+            height: 260,
+            borderRadius: 130,
+            right: -100,
+            bottom: 100,
+          },
+          orbBStyle,
+        ]}
+      >
+        <LinearGradient
+          colors={[orbColors[1], 'rgba(0,0,0,0)']}
+          start={{ x: 0.8, y: 0.1 }}
+          end={{ x: 0.2, y: 0.9 }}
+          style={{ flex: 1, borderRadius: 130 }}
+        />
+      </Animated.View>
+    </View>
+  );
 }
 
 export function useAccentForeground(): string {
@@ -321,6 +486,7 @@ export function Screen({
   tutorialScrollRoute?: string;
 }>) {
   const p = usePalette();
+  const visualStyle = useVisualStyle();
   const insets = useSafeAreaInsets();
   const pathname = usePathname();
   const { tutorialMode } = useFinance();
@@ -382,7 +548,14 @@ export function Screen({
       <SafeAreaView
         edges={['top']}
         onLayout={notifyScreenLayout}
-        style={[styles.safe, { backgroundColor: p.background }]}
+        style={[
+          styles.safe,
+          {
+            backgroundColor: visualStyle === 'glass'
+              ? 'transparent'
+              : p.background,
+          },
+        ]}
       >
         {scroll ? (
           <TutorialScrollView
@@ -413,16 +586,118 @@ export function Surface({
   accessibilityLabel?: string;
 }>) {
   const p = usePalette();
+  const visualStyle = useVisualStyle();
+  const mode = useThemeMode();
+  const glass = visualStyle === 'glass';
+  const flattenedStyle = StyleSheet.flatten(style);
   const surfaceStyle = [
     styles.surface,
     {
-      backgroundColor: p.backgroundElement,
-      borderColor: p.border,
+      backgroundColor: glass
+        ? (mode === 'dark' ? 'rgba(27,31,28,0.72)' : 'rgba(255,255,255,0.62)')
+        : p.backgroundElement,
+      borderColor: glass ? (mode === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(27,77,65,0.12)') : p.border,
+      ...(glass
+        ? {
+            shadowColor: '#0B1611',
+            shadowOpacity: mode === 'dark' ? 0.20 : 0.08,
+            shadowRadius: 14,
+            shadowOffset: { width: 0, height: 8 },
+            elevation: 4,
+          }
+        : {}),
     },
     style,
   ];
 
-  return onPress ? (
+  if (glass) {
+    const borderRadius =
+      typeof flattenedStyle?.borderRadius === 'number' ? flattenedStyle.borderRadius : 18;
+    const configuredBackground =
+      typeof flattenedStyle?.backgroundColor === 'string'
+        ? flattenedStyle.backgroundColor
+        : undefined;
+    const configuredBorder =
+      typeof flattenedStyle?.borderColor === 'string' ? flattenedStyle.borderColor : undefined;
+    const glassBackground = glassTint(configuredBackground, p.backgroundElement, 0.34);
+    const glassBorder = glassTint(configuredBorder, p.border, 0.36);
+    const glassSurfaceStyle = [
+      styles.surface,
+      style,
+      {
+        borderRadius,
+        borderWidth: StyleSheet.hairlineWidth,
+        borderColor: glassBorder,
+        backgroundColor: glassBackground,
+        overflow: 'hidden' as const,
+      },
+    ];
+    const content = (
+      <>
+        <GlassBlurView
+          pointerEvents="none"
+          intensity={24}
+          tint={mode === 'dark' ? 'dark' : 'light'}
+          style={StyleSheet.absoluteFill}
+        />
+        <LinearGradient
+          pointerEvents="none"
+          colors={
+            mode === 'dark'
+              ? ['rgba(176,238,193,0.11)', 'rgba(27,70,44,0.02)', 'rgba(0,0,0,0)']
+              : ['rgba(255,255,255,0.38)', 'rgba(210,240,218,0.08)', 'rgba(255,255,255,0)']
+          }
+          locations={[0, 0.28, 1]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={[StyleSheet.absoluteFill, { borderRadius }]}
+        />
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 0,
+            left: 1,
+            right: 1,
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: mode === 'dark' ? 'rgba(203,245,214,0.34)' : 'rgba(255,255,255,0.8)',
+          }}
+        />
+        {children}
+      </>
+    );
+    const inner = onPress ? (
+      <MotionPressable
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel}
+        onPress={onPress}
+        style={glassSurfaceStyle}
+      >
+        {content}
+      </MotionPressable>
+    ) : (
+      <View style={glassSurfaceStyle}>{content}</View>
+    );
+
+    if (Platform.OS === 'android') return inner;
+
+    return (
+      <View
+        style={{
+          borderRadius,
+          shadowColor: mode === 'dark' ? '#000000' : '#173D2A',
+          shadowOpacity: mode === 'dark' ? 0.3 : 0.13,
+          shadowRadius: 16,
+          shadowOffset: { width: 0, height: 8 },
+          elevation: 5,
+        }}
+      >
+        {inner}
+      </View>
+    );
+  }
+
+  const content = onPress ? (
     <MotionPressable
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
@@ -434,6 +709,18 @@ export function Surface({
   ) : (
     <View style={surfaceStyle}>{children}</View>
   );
+
+  return content;
+}
+
+function glassTint(color: string | undefined, fallback: string, alpha: number) {
+  const match = color?.match(/^#([0-9a-f]{6})$/i);
+  if (!match) return color ?? fallback;
+  const value = match[1];
+  const red = Number.parseInt(value.slice(0, 2), 16);
+  const green = Number.parseInt(value.slice(2, 4), 16);
+  const blue = Number.parseInt(value.slice(4, 6), 16);
+  return `rgba(${red},${green},${blue},${alpha})`;
 }
 
 export function ActionButton({
@@ -530,14 +817,19 @@ export function ProgressBar({
   color,
   trackColor,
   height = 8,
+  state,
 }: {
   value: number;
   color?: string;
   trackColor?: string;
   height?: number;
+  state?: 'normal' | 'warning' | 'exhausted';
 }) {
   const p = usePalette();
+  const glass = useVisualStyle() === 'glass';
   const bounded = Math.min(100, Math.max(0, value * 100));
+  const stateColor =
+    state === 'exhausted' ? p.destructive : state === 'warning' ? p.warning : color ?? p.accent;
 
   return (
     <View
@@ -548,6 +840,8 @@ export function ProgressBar({
         {
           height,
           backgroundColor: trackColor ?? p.backgroundSelected,
+          borderWidth: glass ? StyleSheet.hairlineWidth : 0,
+          borderColor: glass ? p.border : 'transparent',
         },
       ]}
     >
@@ -557,11 +851,33 @@ export function ProgressBar({
           styles.progressFill,
           {
             width: '100%',
-            backgroundColor: color ?? p.accent,
+            backgroundColor: glass ? glassTint(stateColor, p.accent, 0.88) : color ?? p.accent,
             transformOrigin: 'left',
+            ...(glass
+              ? {
+                  shadowColor: p.accent,
+                  shadowOpacity: 0.2,
+                  shadowRadius: 3,
+                  shadowOffset: { width: 0, height: 0 },
+                  elevation: 1,
+                }
+              : {}),
           },
         ]}
       />
+      {glass ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            top: 1,
+            left: 2,
+            right: 2,
+            height: StyleSheet.hairlineWidth,
+            backgroundColor: 'rgba(255,255,255,0.28)',
+          }}
+        />
+      ) : null}
     </View>
   );
 }
@@ -605,6 +921,8 @@ const tabs = [
 
 export function BottomNav() {
   const p = usePalette();
+  const visualStyle = useVisualStyle();
+  const mode = useThemeMode();
   const path = usePathname();
   const insets = useSafeAreaInsets();
   const { tutorialMode } = useFinance();
@@ -619,9 +937,37 @@ export function BottomNav() {
           bottom: bottomOffset,
           backgroundColor: p.backgroundElement,
           borderColor: p.border,
+          ...(visualStyle === 'glass' && Platform.OS === 'android'
+            ? {
+                shadowColor: 'transparent',
+                shadowOffset: { width: 0, height: 0 },
+                shadowOpacity: 0,
+                shadowRadius: 0,
+                elevation: 0,
+              }
+            : {}),
         },
       ]}
     >
+      {visualStyle === 'glass' ? (
+        <>
+          <GlassBlurView
+            pointerEvents="none"
+            intensity={28}
+            tint={mode === 'dark' ? 'dark' : 'light'}
+            style={StyleSheet.absoluteFill}
+          />
+          <LinearGradient
+            pointerEvents="none"
+            colors={
+              mode === 'dark'
+                ? ['rgba(157,226,174,0.10)', 'rgba(7,16,10,0.06)']
+                : ['rgba(255,255,255,0.4)', 'rgba(216,238,222,0.12)']
+            }
+            style={StyleSheet.absoluteFill}
+          />
+        </>
+      ) : null}
       {tabs.map((tab) => {
         const active = tab.path === '/' ? path === '/' : path.startsWith(tab.path);
         const tabContent = (
@@ -812,6 +1158,7 @@ export function DailySpendTrendChart({
   onGranularityChange?: (g: 'daily' | 'weekly' | 'monthly') => void;
 }) {
   const p = usePalette();
+  const mode = useThemeMode();
   const onAccent = useAccentForeground();
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
 
@@ -971,7 +1318,7 @@ export function DailySpendTrendChart({
                         backgroundColor: isSelected
                           ? p.accent
                           : isPeak
-                          ? (p === Colors.dark ? '#52C29A' : p.accent)
+                          ? (mode === 'dark' ? '#52C29A' : p.accent)
                           : isNonZero
                           ? p.chartBar
                           : p.backgroundSelected,
@@ -1234,6 +1581,8 @@ export function ExpenseCalendarHeatmap({
   currency: string;
 }) {
   const p = usePalette();
+  const mode = useThemeMode();
+  const glass = useVisualStyle() === 'glass';
   const now = useMemo(() => new Date(), []);
   const [currentYear, setCurrentYear] = useState(now.getFullYear());
   const [currentMonth, setCurrentMonth] = useState(now.getMonth());
@@ -1370,9 +1719,10 @@ export function ExpenseCalendarHeatmap({
         {calData.days.map((day) => {
           const isSelected = selectedDateKey === day.dateKey;
           const ratio = calData.maxDailyMinor > 0 ? day.amountMinor / calData.maxDailyMinor : 0;
-          const isDark = p === Colors.dark;
+          const isDark = mode === 'dark';
 
-          let cellBg = isDark ? '#1F2521' : p.backgroundSelected;
+          let cellBg =
+            glass && isDark ? 'rgba(245,255,248,0.07)' : isDark ? '#1F2521' : p.backgroundSelected;
           let textColor = p.text;
           let cellBorder = 'transparent';
 
@@ -1381,19 +1731,31 @@ export function ExpenseCalendarHeatmap({
             textColor = p.textSecondary;
           } else if (day.isZeroSpend) {
             // Zero-spend day: green tint indicating discipline & saved allowance
-            cellBg = isDark ? '#143322' : '#E8F5E9';
+            cellBg = glass
+              ? isDark ? 'rgba(63,166,96,0.22)' : 'rgba(33,130,67,0.17)'
+              : isDark ? '#143322' : '#E8F5E9';
             textColor = isDark ? '#4ADE80' : '#15803D';
-            cellBorder = isDark ? '#1E4C32' : '#C8E6C9';
+            cellBorder = glass
+              ? isDark ? 'rgba(100,204,131,0.34)' : 'rgba(35,119,63,0.3)'
+              : isDark ? '#1E4C32' : '#C8E6C9';
           } else if (ratio > 0.7) {
             // High spend day: Red
-            cellBg = isDark ? '#451A1A' : '#FEE2E2';
+            cellBg = glass
+              ? isDark ? 'rgba(172,67,58,0.22)' : 'rgba(181,57,51,0.14)'
+              : isDark ? '#451A1A' : '#FEE2E2';
             textColor = isDark ? '#FCA5A5' : '#DC2626';
-            cellBorder = isDark ? '#7F1D1D' : '#FCA5A5';
+            cellBorder = glass
+              ? isDark ? 'rgba(227,117,105,0.34)' : 'rgba(183,54,49,0.3)'
+              : isDark ? '#7F1D1D' : '#FCA5A5';
           } else if (ratio > 0.35) {
             // Moderate spend day: Yellow / Amber
-            cellBg = isDark ? '#3D2F0E' : '#FEF3C7';
+            cellBg = glass
+              ? isDark ? 'rgba(178,139,47,0.22)' : 'rgba(190,145,30,0.16)'
+              : isDark ? '#3D2F0E' : '#FEF3C7';
             textColor = isDark ? '#FCD34D' : '#D97706';
-            cellBorder = isDark ? '#78350F' : '#FDE68A';
+            cellBorder = glass
+              ? isDark ? 'rgba(210,172,78,0.34)' : 'rgba(172,128,24,0.3)'
+              : isDark ? '#78350F' : '#FDE68A';
           } else {
             // Low spend day: Green
             cellBg = isDark ? '#163824' : '#DCFCE7';
@@ -1595,6 +1957,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     borderWidth: StyleSheet.hairlineWidth,
     borderRadius: 22,
+    overflow: 'hidden',
     justifyContent: 'flex-start',
     alignItems: 'center',
     shadowColor: '#000000',

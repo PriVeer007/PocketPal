@@ -5,7 +5,7 @@ import * as SystemUI from 'expo-system-ui';
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, StyleSheet, useColorScheme, View } from 'react-native';
 import * as Notifications from 'expo-notifications';
-import { ActionButton, AppText, Screen, Surface, usePalette } from '@/components/app-ui';
+import { ActionButton, AppText, GlassAtmosphere, Screen, Surface, usePalette } from '@/components/app-ui';
 import { Colors, Spacing } from '@/constants/theme';
 import { DatabaseProvider, useFinance } from '@/store';
 import { BudgetAlertModal } from '@/components/budget-alert-modal';
@@ -14,9 +14,23 @@ import { localDateKey } from '@/finance.mjs';
 import { shouldAutoLaunchTutorial } from '@/tutorial-state.mjs';
 import { TutorialSpotlightOverlay } from '@/components/tutorial-spotlight-overlay';
 import { notifyTutorialRouteStable, refreshTutorialTargets } from '@/tutorial-spotlight.mjs';
+import { playPocketPalSound } from '@/fx/sound-manager';
 
 // Prevent splash screen from auto hiding before data is hydrated
 void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+
+const budgetAlertUnsuitableRoutes = new Set([
+  'onboarding',
+  'add',
+  'edit',
+  'income-edit',
+  'goal-create',
+  'goal-add',
+  'goal-edit',
+  'goal-withdraw',
+  'restore',
+  'tutorial',
+]);
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -75,6 +89,7 @@ function RootNavigator() {
   const dark = preferences.themeMode === 'system' ? systemScheme === 'dark' : preferences.themeMode === 'dark';
   const palette = usePalette();
   const autoTutorialLaunchHandled = useRef(false);
+  const lastBudgetSoundEvent = useRef<string | null>(null);
   const refreshTutorialTargetsAfterTransition = (route: string) => ({
     transitionEnd: () => {
       refreshTutorialTargets(route);
@@ -138,7 +153,7 @@ function RootNavigator() {
     autoTutorialLaunchHandled.current = true;
     void (async () => {
       await startTutorial();
-      router.replace('./tutorial?source=automatic');
+      router.replace('/');
     })().catch((tutorialError: unknown) => {
       autoTutorialLaunchHandled.current = false;
       console.error('Could not launch the PocketPal tutorial.', tutorialError);
@@ -167,11 +182,44 @@ function RootNavigator() {
   }, [ready, segments, budgetAlert, preferences.inAppBudgetAlertsEnabled, markBudgetAlertPresented, tutorialMode]);
 
   useEffect(() => {
+    if (
+      !ready ||
+      tutorialMode ||
+      !budgetAlert ||
+      !preferences.inAppBudgetAlertsEnabled ||
+      !preferences.soundEffectsEnabled ||
+      budgetAlertUnsuitableRoutes.has(segments[0] ?? '') ||
+      lastBudgetSoundEvent.current === budgetAlert.eventId
+    ) {
+      return;
+    }
+
+    lastBudgetSoundEvent.current = budgetAlert.eventId;
+    playPocketPalSound(
+      budgetAlert.threshold === 'exhausted' ? 'budget_exhausted' : 'budget_warning',
+      preferences.soundEffectsEnabled,
+      preferences.soundVolume,
+    );
+  }, [
+    ready,
+    tutorialMode,
+    budgetAlert,
+    preferences.inAppBudgetAlertsEnabled,
+    preferences.soundEffectsEnabled,
+    preferences.soundVolume,
+    segments,
+  ]);
+
+  useEffect(() => {
     if (ready) {
       void SplashScreen.hideAsync().catch(() => undefined);
-      void SystemUI.setBackgroundColorAsync(palette.background).catch(() => undefined);
+      void SystemUI.setBackgroundColorAsync(
+        preferences.visualStyle === 'glass'
+          ? dark ? '#020403' : '#BBDAC5'
+          : palette.background
+      ).catch(() => undefined);
     }
-  }, [ready, palette.background]);
+  }, [ready, palette.background, preferences.visualStyle, dark]);
 
   const navigationTheme = useMemo(() => {
     const base = dark ? DarkTheme : DefaultTheme;
@@ -220,32 +268,25 @@ function RootNavigator() {
     return <Redirect href="/" />;
   }
 
-  const unsuitableAlertRoutes = new Set([
-    'onboarding',
-    'add',
-    'edit',
-    'income-edit',
-    'goal-create',
-    'goal-add',
-    'goal-edit',
-    'goal-withdraw',
-    'restore',
-    'tutorial',
-  ]);
   const canShowBudgetAlert =
     !tutorialMode &&
     preferences.inAppBudgetAlertsEnabled &&
-    !unsuitableAlertRoutes.has(currentRoute ?? '');
+    !budgetAlertUnsuitableRoutes.has(currentRoute ?? '');
 
   return (
     <ThemeProvider value={navigationTheme}>
       <StatusBar style={dark ? 'light' : 'dark'} />
+      <GlassAtmosphere />
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: palette.background },
-          animation: 'fade',
-          animationDuration: 520,
+          contentStyle: {
+            backgroundColor: preferences.visualStyle === 'glass'
+              ? 'transparent'
+              : palette.background,
+          },
+          animation: preferences.animationMode === 'off' ? 'none' : 'fade',
+          animationDuration: preferences.animationMode === 'reduced' ? 180 : preferences.animationMode === 'off' ? 1 : 520,
           gestureEnabled: true,
           fullScreenGestureEnabled: true,
         }}
@@ -255,12 +296,8 @@ function RootNavigator() {
         <Stack.Screen name="insights" listeners={refreshTutorialTargetsAfterTransition('/insights')} />
         <Stack.Screen name="goals" listeners={refreshTutorialTargetsAfterTransition('/goals')} />
         <Stack.Screen name="profile" listeners={refreshTutorialTargetsAfterTransition('/profile')} />
+        <Stack.Screen name="settings/[category]" />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
-        <Stack.Screen
-          name="tutorial"
-          listeners={refreshTutorialTargetsAfterTransition('/tutorial')}
-          options={{ gestureEnabled: false }}
-        />
         <Stack.Screen
           name="add"
           listeners={refreshTutorialTargetsAfterTransition('/add')}

@@ -1046,11 +1046,11 @@ export function calculateSpendingProfile({
     ? trend.map((entry) => Number(entry.amountMinor)).filter((value) => Number.isFinite(value) && value >= 0)
     : [];
   const observedTrendValues = trendValues.filter((value) => value > 0);
-  let inconsistent = false;
+  let spendingVariability = null;
   if (observedTrendValues.length >= 3) {
     const mean = observedTrendValues.reduce((sum, value) => sum + value, 0) / observedTrendValues.length;
     const variance = observedTrendValues.reduce((sum, value) => sum + ((value - mean) ** 2), 0) / observedTrendValues.length;
-    inconsistent = mean > 0 && Math.sqrt(variance) / mean >= 0.5;
+    spendingVariability = mean > 0 ? Math.sqrt(variance) / mean : 0;
   }
 
   const spontaneousCount = reflections.filter((expense) =>
@@ -1059,12 +1059,19 @@ export function calculateSpendingProfile({
   const spontaneousShare = percentage(spontaneousCount, reflections.length);
 
   let persona;
-  if (inconsistent) {
+  const strongIrregularity =
+    spendingVariability !== null &&
+    spendingVariability >= 0.95 &&
+    observedTrendValues.length >= 6 &&
+    eligibleTransactionCount >= 8 &&
+    distinctDays >= 5;
+
+  if (strongIrregularity) {
     persona = {
       id: 'inconsistent',
       name: 'Inconsistent Spender',
-      description: 'Spending fluctuates noticeably across comparable observed periods.',
-      evidence: `Weekly or monthly observations show substantial spending variation across ${observedTrendValues.length} active periods.`,
+      description: 'Recorded spending changes substantially across several observed periods.',
+      evidence: `${observedTrendValues.length} active periods show high spending variation across ${distinctDays} recorded days.`,
     };
   } else if (
     mindfulCount > 0 &&
@@ -1078,7 +1085,8 @@ export function calculateSpendingProfile({
       evidence: `${spontaneousCount} of ${reflections.length} reflected expenses are spontaneous or marked "Just wanted it" (${Math.round(spontaneousShare)}%).`,
     };
   } else if (
-    smallPurchaseCount >= 4 &&
+    eligibleTransactionCount >= 8 &&
+    smallPurchaseCount >= 8 &&
     smallPurchaseShare >= 35 &&
     sumCategoryNames(categoryMap, ['Food', 'Social', 'Shopping', 'Transport', 'Other'], totalMinor) >= 35
   ) {
@@ -1158,7 +1166,7 @@ export function calculateSpendingProfile({
   }
 
   let secondaryPersona = null;
-  if (persona.id !== 'convenience' && smallPurchaseCount >= 4 && smallPurchaseShare >= 35) {
+  if (persona.id !== 'convenience' && eligibleTransactionCount >= 8 && smallPurchaseCount >= 8 && smallPurchaseShare >= 35) {
     secondaryPersona = {
       id: 'convenience',
       name: 'Convenience Spender',
@@ -1415,8 +1423,6 @@ export function generateBackupJSON(
   goalTransactions = []
 ) {
   const backupPreferences = { ...preferences };
-  delete backupPreferences.tutorialStatus;
-  delete backupPreferences.tutorialStep;
   const normalizedExpenses = expenses.map((expense) => ({
     ...expense,
     title: normalizeTransactionDescription(expense.title, 'Unspecified Expense'),
@@ -1428,8 +1434,8 @@ export function generateBackupJSON(
   return JSON.stringify(
     {
       app: 'PocketPal',
-      version: 1,
-      schemaVersion: 1,
+      version: 2,
+      schemaVersion: 2,
       exportedAt: new Date().toISOString(),
       preferences: backupPreferences,
       expenses: normalizedExpenses,
@@ -1455,7 +1461,7 @@ export function validateBackupPayload(data) {
   const version = Number(getValueOrDefault(data.version, getValueOrDefault(data.schemaVersion, 1)));
   if (
     !Number.isInteger(version) ||
-    version !== 1 ||
+    ![1, 2].includes(version) ||
     (data.version !== undefined && data.schemaVersion !== undefined &&
       Number(data.version) !== Number(data.schemaVersion)) ||
     (data.exportedAt !== undefined &&
@@ -1510,6 +1516,21 @@ export function validateBackupPayload(data) {
       !['system', 'light', 'dark'].includes(preferences.themeMode)) ||
     (preferences.pacingMode !== undefined &&
       !['adaptive', 'fixed'].includes(preferences.pacingMode)) ||
+    (preferences.visualStyle !== undefined &&
+      !['original', 'glass'].includes(preferences.visualStyle)) ||
+    (preferences.animationMode !== undefined &&
+      !['full', 'reduced', 'off'].includes(preferences.animationMode)) ||
+    ['soundEffectsEnabled', 'hapticsEnabled', 'celebrationsEnabled'].some(
+      (key) => preferences[key] !== undefined && typeof preferences[key] !== 'boolean'
+    ) ||
+    (preferences.soundVolume !== undefined &&
+      (typeof preferences.soundVolume !== 'number' ||
+        preferences.soundVolume < 0 ||
+        preferences.soundVolume > 1)) ||
+    (preferences.tutorialStatus !== undefined &&
+      !['not_started', 'in_progress', 'completed', 'skipped'].includes(preferences.tutorialStatus)) ||
+    (preferences.tutorialStep !== undefined &&
+      (!Number.isInteger(preferences.tutorialStep) || preferences.tutorialStep < 1)) ||
     ['budgetNotificationsEnabled', 'inAppBudgetAlertsEnabled', 'dailyCheckInEnabled'].some(
       (key) => preferences[key] !== undefined && typeof preferences[key] !== 'boolean'
     ) ||

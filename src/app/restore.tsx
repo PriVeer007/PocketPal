@@ -11,6 +11,7 @@ import {
   validateRestoreBackupData,
 } from '@/restore-backup.mjs';
 import { useFinance } from '@/store';
+import { playPocketPalSound } from '@/fx/sound-manager';
 
 function formatFileSize(bytes: number) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -18,7 +19,7 @@ function formatFileSize(bytes: number) {
 
 export default function RestoreBackupScreen() {
   const p = usePalette();
-  const { restoreBackup } = useFinance();
+  const { preferences, restoreBackup } = useFinance();
   const [jsonText, setJsonText] = useState('');
   const [rejectedPasteLength, setRejectedPasteLength] = useState<number | null>(null);
   const [validatedBackup, setValidatedBackup] = useState<Record<string, unknown> | null>(null);
@@ -184,6 +185,11 @@ export default function RestoreBackupScreen() {
             setProgress('Restoring validated backup…');
             try {
               await restoreBackup(validatedBackup);
+              playPocketPalSound(
+                'restore_complete',
+                preferences.soundEffectsEnabled,
+                preferences.soundVolume,
+              );
               Alert.alert('Restore Complete', 'Your backup was validated and applied successfully.');
               router.back();
             } catch (err) {

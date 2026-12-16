@@ -40,7 +40,8 @@ import {
 import type { ActivityRecord } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
-import { hapticFinancialSuccess, MoneyBurst, Motion, MotionEntrance } from '@/components/motion';
+import { MoneyBurst, Motion, MotionEntrance, TactileHeroGlow } from '@/components/motion';
+import { triggerHaptic } from '@/fx/haptics-manager';
 
 function formatSignedMoney(minor: number, currency: string) {
   return minor < 0
@@ -202,16 +203,17 @@ export default function Dashboard() {
     ]
   );
   const remaining = isNoCycleView ? noCycleSummary.availableMinor : budgetSummary.availableMinor;
+  const cycleProgress = allowanceProgress(cycleSpent, budgetSummary.adjustedCycleBudgetMinor);
   useEffect(() => {
     if (tutorialMode) return;
     const previous = previousRemainingRef.current;
     previousRemainingRef.current = remaining;
     if (previous === null || previous === remaining) return;
     setMoneyEffect(remaining > previous ? 'incoming' : 'outgoing');
-    void hapticFinancialSuccess('transaction');
+    void triggerHaptic('success', preferences.hapticsEnabled);
     const timeout = setTimeout(() => setMoneyEffect(null), 900);
     return () => clearTimeout(timeout);
-  }, [remaining, tutorialMode]);
+  }, [remaining, tutorialMode, preferences.hapticsEnabled]);
   const daysElapsed = useMemo(
     () => elapsedCycleDays(start, now),
     [now, start]
@@ -278,6 +280,7 @@ export default function Dashboard() {
         <MotionEntrance delay={0} disableAnimation={tutorialMode}>
         <View style={{ position: 'relative' }}>
         {moneyEffect ? <MoneyBurst kind={moneyEffect} /> : null}
+        <TactileHeroGlow style={{ position: 'relative' }}>
         <SpotlightTarget targetId="dashboard-balance">
         <Surface style={[styles.heroCard, { backgroundColor: heroBg, borderColor: heroBorder }]}>
           <View style={[ui.row, { justifyContent: 'space-between' }]}>
@@ -299,9 +302,10 @@ export default function Dashboard() {
             <>
               <SpotlightTarget targetId="dashboard-progress">
               <ProgressBar
-                value={allowanceProgress(cycleSpent, budgetSummary.adjustedCycleBudgetMinor)}
+                value={cycleProgress}
                 color={onDark ? p.accent : '#FFFFFF'}
                 trackColor={onDark ? 'rgba(255,255,255,0.08)' : 'rgba(255,255,255,0.3)'}
+                state={cycleProgress >= 1 ? 'exhausted' : cycleProgress >= 0.9 ? 'warning' : 'normal'}
               />
               </SpotlightTarget>
 
@@ -350,6 +354,7 @@ export default function Dashboard() {
           )}
         </Surface>
         </SpotlightTarget>
+        </TactileHeroGlow>
         </View>
         </MotionEntrance>
 
@@ -565,6 +570,7 @@ export default function Dashboard() {
 
               const progress = allowanceProgress(value, cap);
               const warning = progress >= 0.9;
+              const progressState = progress >= 1 ? 'exhausted' : warning ? 'warning' : 'normal';
 
               return (
                 <Surface key={category}>
@@ -579,7 +585,12 @@ export default function Dashboard() {
                           {formatMoney(value, preferences.currency)} / {formatMoney(cap, preferences.currency)}
                         </AppText>
                       </View>
-                      <ProgressBar value={progress} color={categoryColor(category)} height={6} />
+                      <ProgressBar
+                        value={progress}
+                        color={categoryColor(category)}
+                        height={6}
+                        state={progressState}
+                      />
                     </View>
                   </View>
                 </Surface>

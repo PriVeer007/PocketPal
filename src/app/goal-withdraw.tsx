@@ -5,7 +5,8 @@ import { ActionButton, AppText, Screen, SpotlightTarget, Surface, ui, usePalette
 import { formatMoney, reconcileGoalBalances, toMinorUnits } from '@/finance.mjs';
 import { useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
-import { hapticFinancialSuccess } from '@/components/motion';
+import { playPocketPalSound } from '@/fx/sound-manager';
+import { triggerHaptic } from '@/fx/haptics-manager';
 
 export default function WithdrawFromGoalScreen() {
   const p = usePalette();
@@ -49,7 +50,8 @@ export default function WithdrawFromGoalScreen() {
     setSaving(true);
     try {
       await withdrawFromGoal(goal.id, minor);
-      if (!tutorialMode) void hapticFinancialSuccess('goal');
+      playPocketPalSound('savings_withdraw', preferences.soundEffectsEnabled, preferences.soundVolume);
+      void triggerHaptic('selection', preferences.hapticsEnabled);
       if (tutorialMode) markTutorialAction('withdraw-demo-savings');
       router.back();
     } catch {

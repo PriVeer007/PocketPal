@@ -2,13 +2,17 @@
   "expo": {
     "name": "PocketPal",
     "slug": "pocketpal",
-    "version": "1.6.23",
+    "version": "1.7.2",
     "orientation": "portrait",
     "icon": "./assets/images/pocketpal-icon.png",
     "scheme": "pocketpal",
     "userInterfaceStyle": "automatic",
     "android": {
       "package": "com.pocketpal.studentbudget",
+      "versionCode": 3,
+      "permissions": [
+        "android.permission.SCHEDULE_EXACT_ALARM"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#173D34",
         "foregroundImage": "./assets/images/pocketpal-foreground.png",
@@ -31,7 +35,6 @@
         }
       ],
       "expo-sqlite",
-      "expo-web-browser",
       [
         "expo-notifications",
         {
@@ -40,7 +43,7 @@
         }
       ],
       "@react-native-community/datetimepicker",
-      "expo-image"
+      "expo-audio"
     ],
     "experiments": {
       "typedRoutes": true,

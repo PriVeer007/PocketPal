@@ -63,6 +63,7 @@ test('daily check-in remains one recurring schedule across completed days and ap
     hour: 20,
     minute: 15,
     channelId: 'pocketpal-daily-check-in',
+    delivery: 'alarmClock',
   });
 
   for (let day = 1; day <= 4; day += 1) {

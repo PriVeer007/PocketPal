@@ -8,9 +8,7 @@ import {
   getTutorialStep,
   getTutorialTargetForRoute,
   isTutorialStepReady,
-  markTutorialAction,
   setActiveTutorialStep,
-  isTutorialActionCompleted,
 } from './tutorial-state-machine.mjs';
 import {
   calculateTooltipPlacement,
@@ -35,8 +33,8 @@ function sourceFiles(directory) {
   });
 }
 
-test('all 43 tutorial steps resolve to real routes, registered targets, and scroll containers', () => {
-  assert.equal(TUTORIAL_STEPS.length, 43);
+test('all concise tutorial steps resolve to real routes, registered targets, and scroll containers', () => {
+  assert.equal(TUTORIAL_STEPS.length, 6);
   const files = [...sourceFiles('src/app'), ...sourceFiles('src/components')];
   const code = files.map((file) => readFileSync(file, 'utf8')).join('\n');
   const registeredTargets = new Set();
@@ -74,49 +72,73 @@ test('all 43 tutorial steps resolve to real routes, registered targets, and scro
   assert.match(overlay, /disabled=\{stepIndex === 0 \|\| !routeStable\}/);
   assert.match(layout, /transitionEnd:\s*\(\)\s*=>/);
   assert.match(layout, /notifyTutorialRouteStable\(route\)/);
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'activity-edit-expense-amount'), '/edit'), 'edit-expense-amount');
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'activity-edit-expense-save'), '/edit'), 'activity-expense-edit-submit');
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'goal-add-amount'), '/goal-add'), 'goal-add-amount');
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'goal-add-submit'), '/goal-add'), 'goal-add-submit');
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'goal-withdraw-amount'), '/goal-withdraw'), 'goal-withdraw-amount');
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'goal-withdraw-submit'), '/goal-withdraw'), 'goal-withdraw-submit');
-  assert.equal(TUTORIAL_STEPS.find((step) => step.id === 'expense-submit')?.target, 'expense-submit');
-  assert.equal(TUTORIAL_STEPS.find((step) => step.id === 'income-submit')?.target, 'income-submit');
+  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'activity'), '/activity'), 'activity-filter');
+  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'savings-goals'), '/goals'), 'goals-create');
+  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'insights'), '/insights'), 'insights-tabs');
 });
 
 test('tutorial route remounts preserve the current step and interrupted sessions reinitialize demo mode', () => {
-  const tutorialScreen = readFileSync('src/app/tutorial.tsx', 'utf8');
   const store = readFileSync('src/store.tsx', 'utf8');
   const layout = readFileSync('src/app/_layout.tsx', 'utf8');
+  const profile = readFileSync('src/app/profile.tsx', 'utf8');
 
-  assert.doesNotMatch(tutorialScreen, /setActiveTutorialStep/);
   assert.match(store, /setActiveTutorialStep\(0\)/);
   assert.match(layout, /await startTutorial\(\)/);
+  assert.match(layout, /router\.replace\('\/'\)/);
   assert.match(layout, /if \(!ready \|\| tutorialMode\) return;/);
   assert.match(layout, /if \(!ready \|\| tutorialMode \|\| !budgetAlert/);
+  assert.match(profile, /Play the Quick Tour/);
+  assert.match(profile, /void openTutorial\(\)/);
+  assert.doesNotMatch(profile, /Support|lifepreserver/);
 });
 
-test('budget-mode tutorial keeps confirmed mode previews isolated from financial storage', () => {
-  const stepIndex = TUTORIAL_STEPS.findIndex((step) => step.id === 'profile-mode');
-  const step = TUTORIAL_STEPS[stepIndex];
+test('the concise tutorial contains only informational essential steps', () => {
+  assert.equal(TUTORIAL_STEPS.length, 6);
+  for (const step of TUTORIAL_STEPS) assert.equal(step.type, 'informational');
+});
+
+test('Appearance and Feel includes the visual style switch, draggable volume, and haptic test', () => {
   const profile = readFileSync('src/app/profile.tsx', 'utf8');
   const store = readFileSync('src/store.tsx', 'utf8');
+  assert.match(profile, /Visual Style/);
+  assert.match(profile, /"original", "glass"/);
+  assert.match(profile, /PanResponder\.create/);
+  assert.match(profile, /Test Haptic/);
+  assert.match(store, /visual_style/);
+  assert.match(store, /visualStyle: 'original'/);
+});
 
-  assert.equal(step.route, '/profile');
-  assert.equal(step.target, 'profile-budget-mode');
-  assert.equal(step.action, 'preview-budget-mode');
-  assert.equal(TUTORIAL_STEPS.length, 43);
-  assert.match(profile, /<SpotlightTarget targetId="profile-budget-mode">/);
-  assert.match(profile, /onConfirm: confirmSwitch/);
-  assert.match(profile, /markTutorialAction\("preview-budget-mode"\)/);
-  assert.match(
-    store,
-    /if \(tutorialMode\)\s*\{\s*setPreferences\(\(current\) => \(\{ \.\.\.current, \.\.\.patch \}\)\);\s*return;\s*\}\s*await runMonitoredMutation/
+test('Glass atmosphere and sound assets are integrated without synthesized WAV leftovers', () => {
+  const appUi = readFileSync('src/components/app-ui.tsx', 'utf8');
+  const layout = readFileSync('src/app/_layout.tsx', 'utf8');
+  const soundManager = readFileSync('src/fx/sound-manager.ts', 'utf8');
+  const profile = readFileSync('src/app/profile.tsx', 'utf8');
+  const sfxFiles = readdirSync('assets/sfx');
+
+  assert.match(appUi, /export function GlassAtmosphere/);
+  assert.match(appUi, /overflow: 'hidden'/);
+  assert.match(layout, /<GlassAtmosphere/);
+  assert.match(soundManager, /\.ogg'/);
+  assert.match(profile, /styles\.previewGrid/);
+  assert.ok(sfxFiles.every((file) => file.endsWith('.ogg')));
+  assert.equal(sfxFiles.length, 13);
+});
+
+test('Android Glass surfaces use translucent fills instead of self-targeted native blur', () => {
+  const appUi = readFileSync('src/components/app-ui.tsx', 'utf8');
+  const layout = readFileSync('src/app/_layout.tsx', 'utf8');
+  const glassBlurView = appUi.slice(
+    appUi.indexOf('export function GlassBlurView'),
+    appUi.indexOf('export function GlassAtmosphere')
   );
+  const androidFallback = glassBlurView.indexOf("if (Platform.OS === 'android')");
+  const nativeBlur = glassBlurView.indexOf('<BlurView');
 
-  setActiveTutorialStep(stepIndex);
-  markTutorialAction('preview-budget-mode');
-  assert.equal(isTutorialActionCompleted('preview-budget-mode'), true);
+  assert.notEqual(androidFallback, -1);
+  assert.ok(androidFallback < nativeBlur);
+  assert.match(glassBlurView, /backgroundColor: fallbackBackground/);
+  assert.doesNotMatch(appUi, /BlurTargetView|blurTarget|blurMethod=/);
+  assert.doesNotMatch(layout, /GlassBlurTarget/);
 });
 
 test('submit spotlight targets are the real controls, not a screen-sized form wrapper', () => {
@@ -159,37 +181,17 @@ test('route stability subscriptions receive and release transition notifications
   assert.equal(stableRoute, '/add');
 });
 
-test('navigation actions require the real destination route before the step is ready', () => {
-  const step = TUTORIAL_STEPS.find((item) => item.id === 'dashboard-add');
-  assert.ok(step);
-  assert.equal(isTutorialStepReady(step, false, '/add'), false);
-  assert.equal(isTutorialStepReady(step, true, '/'), false);
-  assert.equal(isTutorialStepReady(step, true, '/add'), true);
+test('informational tutorial steps do not require prior UI actions', () => {
+  for (const step of TUTORIAL_STEPS) {
+    assert.equal(isTutorialStepReady(step, false, step.route), true);
+  }
 });
 
-test('moving to another step clears stale completion actions', () => {
-  setActiveTutorialStep(5);
-  markTutorialAction('open-add');
-  assert.equal(isTutorialActionCompleted('open-add'), true);
-  setActiveTutorialStep(1);
-  assert.equal(isTutorialActionCompleted('open-add'), false);
-});
-
-test('tutorial actions are accepted only for the active step', () => {
-  setActiveTutorialStep(5);
-  markTutorialAction('select-expense');
-  assert.equal(isTutorialActionCompleted('select-expense'), false);
-  markTutorialAction('open-add');
-  assert.equal(isTutorialActionCompleted('open-add'), true);
-});
-
-test('completion remains a distinct final route step and Back restores the preceding step', () => {
-  const completionIndex = TUTORIAL_STEPS.findIndex((step) => step.id === 'completion');
-  assert.equal(completionIndex, TUTORIAL_STEPS.length - 1);
-  setActiveTutorialStep(completionIndex);
-  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'completion');
-  setActiveTutorialStep(completionIndex - 1);
-  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'profile-backup');
+test('moving through the concise tutorial keeps Back and completion stable', () => {
+  setActiveTutorialStep(TUTORIAL_STEPS.length - 1);
+  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'insights');
+  setActiveTutorialStep(TUTORIAL_STEPS.length - 2);
+  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'savings-goals');
 });
 
 test('scroll target offset uses measured window geometry and current scroll offset', () => {

@@ -35,6 +35,18 @@ export async function requestNotificationPermission() {
   return status.status;
 }
 
+export async function getExactAlarmPermissionStatus() {
+  if (Platform.OS !== 'android') return 'unsupported';
+  const status = await Notifications.getExactAlarmPermissionsAsync();
+  return status.status;
+}
+
+export async function requestExactAlarmPermission() {
+  if (Platform.OS !== 'android') return 'unsupported';
+  const status = await Notifications.requestExactAlarmPermissionsAsync();
+  return status.status;
+}
+
 export async function scheduleBudgetThresholdNotification(
   eventId: string,
   threshold: 'low' | 'critical' | 'exhausted',

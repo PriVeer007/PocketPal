@@ -17,7 +17,7 @@ import {
 } from '@/finance.mjs';
 import { parseRestoreBackupJSON, validateRestoreBackupData } from '@/restore-backup.mjs';
 import { detectBudgetAlertTransition } from '@/budget-alerts.mjs';
-import { getNotificationPermissionStatus, scheduleBudgetThresholdNotification } from '@/notifications';
+import { getNotificationPermissionStatus, reconcileDailyCheckInNotification, scheduleBudgetThresholdNotification } from '@/notifications';
 import { clearTutorialActions, setActiveTutorialStep, TUTORIAL_STEPS } from '@/tutorial-state-machine.mjs';
 import {
   addDemoExpense,
@@ -100,6 +100,13 @@ export type Preferences = {
   dailyCheckInMinute: number;
   monthlyRolloverMinor: number;
   monthlyRolloverCycleStart: string | null;
+  tutorialVersion: number;
+  soundEffectsEnabled: boolean;
+  soundVolume: number;
+  hapticsEnabled: boolean;
+  animationMode: 'full' | 'reduced' | 'off';
+  celebrationsEnabled: boolean;
+  visualStyle: 'original' | 'glass';
 };
 
 export const CATEGORIES: readonly Category[] = ['Food', 'Transport', 'Study', 'Social', 'Shopping', 'Other'] as const;
@@ -136,6 +143,13 @@ const DEFAULT_PREFERENCES: Preferences = {
   dailyCheckInMinute: 0,
   monthlyRolloverMinor: 0,
   monthlyRolloverCycleStart: null,
+  tutorialVersion: 2,
+  soundEffectsEnabled: true,
+  soundVolume: 0.6,
+  hapticsEnabled: true,
+  animationMode: 'full',
+  celebrationsEnabled: true,
+  visualStyle: 'original',
 };
 
 type StoredBudgetPreferences = {
@@ -149,6 +163,7 @@ type StoredBudgetPreferences = {
   monthly_effective_at: string | null;
   monthly_rollover_minor: number;
   monthly_rollover_cycle_start: string | null;
+  tutorial_version?: number;
 };
 
 async function getTransactionIdCutoffs(db: SQLiteDatabase) {
@@ -897,6 +912,53 @@ export async function migrateDatabase(db: SQLiteDatabase) {
       `);
     });
   }
+
+  const v15Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v15Result?.user_version ?? 0) < 15) {
+    await db.withTransactionAsync(async () => {
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(preferences)');
+      const names = new Set(columns.map((column) => column.name));
+      const columnsToAdd: [string, string][] = [
+        ['sound_effects_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+        ['sound_volume', 'REAL NOT NULL DEFAULT 0.6'],
+        ['haptics_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+        ['animation_mode', "TEXT NOT NULL DEFAULT 'full' CHECK (animation_mode IN ('full','reduced','off'))"],
+        ['celebrations_enabled', 'INTEGER NOT NULL DEFAULT 1'],
+        ['tutorial_version', 'INTEGER NOT NULL DEFAULT 2'],
+      ];
+      for (const [name, definition] of columnsToAdd) {
+        if (!names.has(name)) {
+          await db.execAsync(`ALTER TABLE preferences ADD COLUMN ${name} ${definition}`);
+        }
+      }
+      await db.execAsync(`
+        UPDATE preferences
+        SET tutorial_step=CASE WHEN tutorial_status='in_progress' THEN 1 ELSE tutorial_step END,
+            tutorial_version=2
+        WHERE id=1;
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (15, datetime('now'));
+        PRAGMA user_version = 15;
+      `);
+    });
+  }
+
+  const v16Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v16Result?.user_version ?? 0) < 16) {
+    await db.withTransactionAsync(async () => {
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(preferences)');
+      const names = new Set(columns.map((column) => column.name));
+      if (!names.has('visual_style')) {
+        await db.execAsync(
+          "ALTER TABLE preferences ADD COLUMN visual_style TEXT NOT NULL DEFAULT 'original' CHECK (visual_style IN ('original','glass'))"
+        );
+      }
+      await db.execAsync(`
+        UPDATE preferences SET visual_style='original' WHERE visual_style IS NULL;
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (16, datetime('now'));
+        PRAGMA user_version = 16;
+      `);
+    });
+  }
 }
 
 export type ExpenseInput = Omit<Expense, 'id'>;
@@ -1018,6 +1080,13 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           daily_check_in_minute?: number;
           monthly_rollover_minor: number;
           monthly_rollover_cycle_start: string | null;
+          sound_effects_enabled?: number;
+          sound_volume?: number;
+          haptics_enabled?: number;
+          animation_mode?: string;
+          celebrations_enabled?: number;
+          tutorial_version?: number;
+          visual_style?: 'original' | 'glass';
         }>('SELECT * FROM preferences WHERE id = 1'),
         db.getAllAsync<{
           id: number;
@@ -1087,6 +1156,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           dailyCheckInMinute: Math.min(59, Math.max(0, Number(pref.daily_check_in_minute ?? 0))),
           monthlyRolloverMinor: pref.monthly_rollover_minor,
           monthlyRolloverCycleStart: pref.monthly_rollover_cycle_start,
+          tutorialVersion: pref.tutorial_version === 2 ? 2 : 1,
+          soundEffectsEnabled: pref.sound_effects_enabled !== 0,
+          soundVolume: Math.min(1, Math.max(0, Number(pref.sound_volume ?? 0.6))),
+          hapticsEnabled: pref.haptics_enabled !== 0,
+          animationMode:
+            pref.animation_mode === 'reduced' || pref.animation_mode === 'off'
+              ? pref.animation_mode
+              : 'full',
+          celebrationsEnabled: pref.celebrations_enabled !== 0,
+          visualStyle: pref.visual_style === 'glass' ? 'glass' : 'original',
         });
       }
       setExpenses(
@@ -1531,7 +1610,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
             monthly_effective_at=?, monthly_rollover_minor=?, monthly_rollover_cycle_start=?,
             theme_mode=?, pacing_mode=?, onboarded=?,
             budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
-            daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=? WHERE id=1`,
+            daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=?,
+            sound_effects_enabled=?, sound_volume=?, haptics_enabled=?,
+            animation_mode=?, celebrations_enabled=?, tutorial_version=?, visual_style=? WHERE id=1`,
           next.name,
           next.currency,
           next.allowanceMinor,
@@ -1551,7 +1632,14 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           Number(next.inAppBudgetAlertsEnabled),
           Number(next.dailyCheckInEnabled),
           next.dailyCheckInHour,
-          next.dailyCheckInMinute
+          next.dailyCheckInMinute,
+          Number(next.soundEffectsEnabled),
+          Math.min(1, Math.max(0, next.soundVolume)),
+          Number(next.hapticsEnabled),
+          next.animationMode,
+          Number(next.celebrationsEnabled),
+          next.tutorialVersion,
+          next.visualStyle
         );
       });
       setPreferences(next);
@@ -2099,7 +2187,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         no_cycle_goal_transactions_through_id=0, monthly_effective_at=NULL,
         monthly_rollover_minor=0, monthly_rollover_cycle_start=NULL,
         pacing_mode='adaptive', onboarded=0, tutorial_status='not_started',
-        tutorial_step=1 WHERE id=1`);
+        tutorial_step=1, tutorial_version=2, visual_style='original' WHERE id=1`);
     });
     await refresh();
     await resetBudgetAlertBaseline();
@@ -2109,7 +2197,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
     if (tutorialMode) return;
     clearTutorialActions();
     await db.runAsync(
-      "UPDATE preferences SET tutorial_status='in_progress', tutorial_step=1 WHERE id=1"
+      "UPDATE preferences SET tutorial_status='in_progress', tutorial_step=1, tutorial_version=2 WHERE id=1"
     );
     setActiveTutorialStep(0);
     tutorialDemoRef.current = createTutorialDemoState();
@@ -2132,6 +2220,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       ...current,
       tutorialStatus: 'in_progress',
       tutorialStep: 1,
+      tutorialVersion: 2,
     }));
   }, [db, expenses, incomes, goals, goalRecords, goalTransactions, preferences, tutorialMode]);
 
@@ -2162,6 +2251,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       ...current,
       ...(tutorialOriginalPreferencesRef.current ?? {}),
       tutorialStatus: status,
+      tutorialVersion: 2,
     }));
     const original = tutorialOriginalDataRef.current;
     if (original) {
@@ -2236,7 +2326,10 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 monthly_effective_at=?, monthly_rollover_minor=?, monthly_rollover_cycle_start=?,
                 theme_mode=?, pacing_mode=?, onboarded=?,
                 budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
-                daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=? WHERE id=1`,
+                daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=?,
+                sound_effects_enabled=?, sound_volume=?, haptics_enabled=?,
+                animation_mode=?, celebrations_enabled=?, visual_style=?,
+                tutorial_status=?, tutorial_step=?, tutorial_version=? WHERE id=1`,
               source.preferences.name || '',
               source.preferences.currency || 'INR',
               source.preferences.allowanceMinor || 0,
@@ -2268,7 +2361,26 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 : Math.min(23, Math.max(0, Number(source.preferences.dailyCheckInHour) || 0)),
               source.preferences.dailyCheckInMinute === undefined
                 ? 0
-                : Math.min(59, Math.max(0, Number(source.preferences.dailyCheckInMinute) || 0))
+                : Math.min(59, Math.max(0, Number(source.preferences.dailyCheckInMinute) || 0)),
+              source.preferences.soundEffectsEnabled === undefined
+                ? 1
+                : source.preferences.soundEffectsEnabled ? 1 : 0,
+              source.preferences.soundVolume === undefined
+                ? 0.6
+                : Math.min(1, Math.max(0, Number(source.preferences.soundVolume))),
+              source.preferences.hapticsEnabled === undefined
+                ? 1
+                : source.preferences.hapticsEnabled ? 1 : 0,
+              source.preferences.animationMode === 'reduced' || source.preferences.animationMode === 'off'
+                ? source.preferences.animationMode
+                : 'full',
+              source.preferences.celebrationsEnabled === undefined
+                ? 1
+                : source.preferences.celebrationsEnabled ? 1 : 0,
+              source.preferences.visualStyle === 'glass' ? 'glass' : 'original',
+              source.preferences.tutorialStatus ?? 'not_started',
+              Math.min(TUTORIAL_STEPS.length, Math.max(1, Number(source.preferences.tutorialStep) || 1)),
+              2
             );
           }
           if (Array.isArray(source.expenses)) {
@@ -2403,6 +2515,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         await applyPayload(payload);
         await refresh();
         await resetBudgetAlertBaseline();
+        await reconcileDailyCheckInNotification(
+          payload.preferences?.dailyCheckInEnabled ?? preferences.dailyCheckInEnabled,
+          payload.preferences?.dailyCheckInHour ?? preferences.dailyCheckInHour,
+          payload.preferences?.dailyCheckInMinute ?? preferences.dailyCheckInMinute
+        ).catch(() => undefined);
         restoreInProgressRef.current = false;
       } catch (error) {
         try {
