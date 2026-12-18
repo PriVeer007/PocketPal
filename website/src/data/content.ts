@@ -1,11 +1,11 @@
 export const LINKS = {
   repo: 'https://github.com/PriVeer007/PocketPal',
-  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/v1.7.2',
+  releasePage: 'https://github.com/PriVeer007/PocketPal/releases/tag/v1.7.3',
   apkDownload:
-    'https://github.com/PriVeer007/PocketPal/releases/download/v1.7.2/PocketPal%2B.apk',
+    'https://github.com/PriVeer007/PocketPal/releases/download/v1.7.3/PocketPal%2B.apk',
   feedbackForm:
     'https://docs.google.com/forms/d/e/1FAIpQLScaCpfu5523qb_Ck7kdXsqP-pq45AMBB8uyY7_C578hS3HqrQ/viewform?usp=dialog',
-  version: 'v1.7.2',
+  version: 'v1.7.3',
   apkName: 'PocketPal+.apk',
   apkSize: '151.0 MB',
 } as const;
