@@ -3,6 +3,8 @@ export type TutorialDemoState = {
   incomes: any[];
   goals: any[];
   goalTransactions: any[];
+  budgets: Record<string, number>;
+  zeroSpendDays: string[];
   themePreview: string | null;
 };
 export function createTutorialDemoState(): TutorialDemoState;
@@ -16,3 +18,6 @@ export function addDemoGoal(state: TutorialDemoState, name: string, targetMinor:
 export function updateDemoGoal(state: TutorialDemoState, goal: any): void;
 export function addDemoGoalTransaction(state: TutorialDemoState, goalId: number, kind: 'deposit' | 'withdrawal', amountMinor: number): void;
 export function deleteDemoGoal(state: TutorialDemoState, id: number): void;
+export function setDemoBudget(state: TutorialDemoState, category: string, amountMinor: number): void;
+export function setDemoZeroSpendDay(state: TutorialDemoState, dateKey: string): void;
+export function removeDemoZeroSpendDay(state: TutorialDemoState, dateKey: string): void;

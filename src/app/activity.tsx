@@ -106,6 +106,15 @@ export default function ActivityScreen() {
   }, [grouped]);
 
   const confirmDelete = (item: Expense) => {
+    if (tutorialMode) {
+      void removeExpense(item.id).then(() => {
+        playPocketPalSound('delete', preferences.soundEffectsEnabled, preferences.soundVolume);
+        markTutorialAction('delete-demo-expense');
+      }).catch(() => {
+        Alert.alert('Could Not Remove Spend', 'Please try again.');
+      });
+      return;
+    }
     Alert.alert(
       'Remove This Spend?',
       `“${item.title}” (${formatMoney(item.amountMinor, preferences.currency)}) will be permanently deleted from this device.`,
@@ -128,6 +137,15 @@ export default function ActivityScreen() {
   };
 
   const confirmIncomeDelete = (income: (typeof incomes)[number]) => {
+    if (tutorialMode) {
+      void removeIncome(income.id).then(() => {
+        playPocketPalSound('delete', preferences.soundEffectsEnabled, preferences.soundVolume);
+        markTutorialAction('delete-demo-income');
+      }).catch(() => {
+        Alert.alert('Could Not Delete Income', 'Please try again.');
+      });
+      return;
+    }
     Alert.alert(
       'Delete Income?',
       `“${income.title}” (${formatMoney(income.amountMinor, preferences.currency)}) will be permanently deleted from this device.`,
@@ -220,7 +238,7 @@ export default function ActivityScreen() {
                   setTypeFilter(option.id);
                   if (option.id !== 'all' && option.id !== 'expense') setFilter('All');
                   if (option.id !== 'income') setIncomeSourceFilter('All');
-                  if (tutorialMode && option.id === 'expense') markTutorialAction('use-activity-filter');
+                  if (tutorialMode && option.id === 'all') markTutorialAction('use-activity-filter');
                 }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: active }}

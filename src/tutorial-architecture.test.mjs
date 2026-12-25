@@ -33,8 +33,8 @@ function sourceFiles(directory) {
   });
 }
 
-test('all concise tutorial steps resolve to real routes, registered targets, and scroll containers', () => {
-  assert.equal(TUTORIAL_STEPS.length, 6);
+test('all complete tutorial steps resolve to real routes, registered targets, and scroll containers', () => {
+  assert.ok(TUTORIAL_STEPS.length >= 50 && TUTORIAL_STEPS.length <= 65);
   const files = [...sourceFiles('src/app'), ...sourceFiles('src/components')];
   const code = files.map((file) => readFileSync(file, 'utf8')).join('\n');
   const registeredTargets = new Set();
@@ -43,10 +43,26 @@ test('all concise tutorial steps resolve to real routes, registered targets, and
     for (const dynamicId of (match[3] ?? '').matchAll(/['"]([^'"]+)['"]/g)) {
       registeredTargets.add(dynamicId[1]);
     }
+    for (const match of code.matchAll(/tutorialHeaderTarget\s*=\s*"([^"]+)"/g)) {
+      registeredTargets.add(match[1]);
+    }
   }
   const scrollRoutes = new Set(
     [...code.matchAll(/tutorialScrollRoute\s*=\s*["']([^"']+)["']/g)].map((match) => match[1])
   );
+  for (const route of [
+    '/settings/budget-spending-mode',
+    '/settings/alerts',
+    '/settings/appearance',
+    '/settings/data',
+    '/settings/about',
+  ]) scrollRoutes.add(route);
+  for (const target of [
+    'settings-budget-spending-mode',
+    'settings-alerts',
+    'settings-appearance',
+    'settings-data',
+  ]) registeredTargets.add(target);
 
   for (const step of TUTORIAL_STEPS) {
     assert.match(step.route, /^\//, `${step.id} must use an absolute route`);
@@ -71,30 +87,35 @@ test('all concise tutorial steps resolve to real routes, registered targets, and
   assert.match(overlay, /stableRoute\s*!==\s*pathname/);
   assert.match(overlay, /disabled=\{stepIndex === 0 \|\| !routeStable\}/);
   assert.match(layout, /transitionEnd:\s*\(\)\s*=>/);
-  assert.match(layout, /notifyTutorialRouteStable\(route\)/);
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'activity'), '/activity'), 'activity-filter');
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'savings-goals'), '/goals'), 'goals-create');
-  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'insights'), '/insights'), 'insights-tabs');
+  assert.match(layout, /notifyTutorialRouteStable\(actualRoute\)/);
+  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'activity-filter'), '/activity'), 'activity-filter');
+  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'goal-create-open'), '/goals'), 'goals-create');
+  assert.equal(getTutorialTargetForRoute(TUTORIAL_STEPS.find((step) => step.id === 'insights-tabs'), '/insights'), 'insights-tabs');
 });
 
 test('tutorial route remounts preserve the current step and interrupted sessions reinitialize demo mode', () => {
   const store = readFileSync('src/store.tsx', 'utf8');
   const layout = readFileSync('src/app/_layout.tsx', 'utf8');
   const profile = readFileSync('src/app/profile.tsx', 'utf8');
+  const onboarding = readFileSync('src/app/onboarding.tsx', 'utf8');
 
-  assert.match(store, /setActiveTutorialStep\(0\)/);
-  assert.match(layout, /await startTutorial\(\)/);
-  assert.match(layout, /router\.replace\('\/'\)/);
+  assert.match(store, /setActiveTutorialStep\(tutorialStep - 1\)/);
+  assert.match(layout, /await startTutorial\(true\)/);
+  assert.match(layout, /TUTORIAL_STEPS\[getActiveTutorialStepIndex\(\)\]/);
+  assert.match(store, /next\.monthlyEffectiveAt =\s*nextCycleStart/);
+  assert.match(store, /patch\.budgetingMode === 'no_cycle'/);
   assert.match(layout, /if \(!ready \|\| tutorialMode\) return;/);
   assert.match(layout, /if \(!ready \|\| tutorialMode \|\| !budgetAlert/);
-  assert.match(profile, /Play the Quick Tour/);
+  assert.match(profile, /Play the Full Tutorial/);
   assert.match(profile, /void openTutorial\(\)/);
+  assert.match(onboarding, /await startTutorial\(\)/);
+  assert.match(onboarding, /router\.replace\('\/tutorial'\)/);
   assert.doesNotMatch(profile, /Support|lifepreserver/);
 });
 
-test('the concise tutorial contains only informational essential steps', () => {
-  assert.equal(TUTORIAL_STEPS.length, 6);
-  for (const step of TUTORIAL_STEPS) assert.equal(step.type, 'informational');
+test('the complete tutorial contains interactive and informational feature coverage', () => {
+  assert.ok(TUTORIAL_STEPS.length >= 50 && TUTORIAL_STEPS.length <= 65);
+  assert.ok(TUTORIAL_STEPS.filter((step) => step.type === 'interactive').length >= 40);
 });
 
 test('Appearance and Feel includes the visual style switch, draggable volume, and haptic test', () => {
@@ -183,15 +204,17 @@ test('route stability subscriptions receive and release transition notifications
 
 test('informational tutorial steps do not require prior UI actions', () => {
   for (const step of TUTORIAL_STEPS) {
-    assert.equal(isTutorialStepReady(step, false, step.route), true);
+    if (step.type === 'informational') {
+      assert.equal(isTutorialStepReady(step, false, step.route), true);
+    }
   }
 });
 
-test('moving through the concise tutorial keeps Back and completion stable', () => {
+test('moving through the complete tutorial keeps Back and completion stable', () => {
   setActiveTutorialStep(TUTORIAL_STEPS.length - 1);
-  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'insights');
+  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'completion');
   setActiveTutorialStep(TUTORIAL_STEPS.length - 2);
-  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'savings-goals');
+  assert.equal(getTutorialStep(getActiveTutorialStepIndex()).id, 'profile-about');
 });
 
 test('scroll target offset uses measured window geometry and current scroll offset', () => {

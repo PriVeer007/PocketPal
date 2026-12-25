@@ -4,6 +4,8 @@ export function createTutorialDemoState() {
     incomes: [],
     goals: [],
     goalTransactions: [],
+    budgets: {},
+    zeroSpendDays: [],
     themePreview: null,
   };
 }
@@ -70,5 +72,30 @@ export function addDemoGoalTransaction(state, goalId, kind, amountMinor) {
 }
 
 export function deleteDemoGoal(state, id) {
+  const goal = state.goals.find((record) => record.id === id);
+  if (goal && goal.savedMinor > 0) {
+    state.goalTransactions = [{
+      id: nextId(state.goalTransactions),
+      goalId: goal.id,
+      kind: 'withdrawal',
+      amountMinor: goal.savedMinor,
+      occurredAt: new Date().toISOString(),
+      note: 'Tutorial goal deletion refund',
+      goalNameSnapshot: goal.name,
+      operationType: 'Deleted Goal Withdrawal',
+    }, ...state.goalTransactions];
+  }
   state.goals = state.goals.filter((goal) => goal.id !== id);
+}
+
+export function setDemoBudget(state, category, amountMinor) {
+  state.budgets = { ...state.budgets, [category]: amountMinor };
+}
+
+export function setDemoZeroSpendDay(state, dateKey) {
+  state.zeroSpendDays = Array.from(new Set([...state.zeroSpendDays, dateKey])).sort((a, b) => b.localeCompare(a));
+}
+
+export function removeDemoZeroSpendDay(state, dateKey) {
+  state.zeroSpendDays = state.zeroSpendDays.filter((day) => day !== dateKey);
 }

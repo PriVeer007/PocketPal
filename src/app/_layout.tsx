@@ -1,4 +1,4 @@
-import { DarkTheme, DefaultTheme, Redirect, router, Stack, ThemeProvider, useSegments } from 'expo-router';
+import { DarkTheme, DefaultTheme, Redirect, router, Stack, ThemeProvider, usePathname, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import * as SystemUI from 'expo-system-ui';
@@ -12,6 +12,7 @@ import { BudgetAlertModal } from '@/components/budget-alert-modal';
 import { configureNotificationChannels, handleNotificationNavigation, reconcileDailyCheckInNotification } from '@/notifications';
 import { localDateKey } from '@/finance.mjs';
 import { shouldAutoLaunchTutorial } from '@/tutorial-state.mjs';
+import { getActiveTutorialStepIndex, TUTORIAL_STEPS } from '@/tutorial-state-machine.mjs';
 import { TutorialSpotlightOverlay } from '@/components/tutorial-spotlight-overlay';
 import { notifyTutorialRouteStable, refreshTutorialTargets } from '@/tutorial-spotlight.mjs';
 import { playPocketPalSound } from '@/fx/sound-manager';
@@ -84,6 +85,7 @@ function RootNavigator() {
     dismissBudgetAlert,
   } = useFinance();
   const segments = useSegments();
+  const pathname = usePathname();
   const [checkInDate, setCheckInDate] = useState(() => localDateKey(new Date()));
   const systemScheme = useColorScheme();
   const dark = preferences.themeMode === 'system' ? systemScheme === 'dark' : preferences.themeMode === 'dark';
@@ -92,8 +94,9 @@ function RootNavigator() {
   const lastBudgetSoundEvent = useRef<string | null>(null);
   const refreshTutorialTargetsAfterTransition = (route: string) => ({
     transitionEnd: () => {
-      refreshTutorialTargets(route);
-      notifyTutorialRouteStable(route);
+      const actualRoute = route === '/settings/[category]' ? pathname : route;
+      refreshTutorialTargets(actualRoute);
+      notifyTutorialRouteStable(actualRoute);
     },
   });
 
@@ -152,8 +155,8 @@ function RootNavigator() {
 
     autoTutorialLaunchHandled.current = true;
     void (async () => {
-      await startTutorial();
-      router.replace('/');
+      await startTutorial(true);
+      router.replace(TUTORIAL_STEPS[getActiveTutorialStepIndex()].route as never);
     })().catch((tutorialError: unknown) => {
       autoTutorialLaunchHandled.current = false;
       console.error('Could not launch the PocketPal tutorial.', tutorialError);
@@ -296,7 +299,8 @@ function RootNavigator() {
         <Stack.Screen name="insights" listeners={refreshTutorialTargetsAfterTransition('/insights')} />
         <Stack.Screen name="goals" listeners={refreshTutorialTargetsAfterTransition('/goals')} />
         <Stack.Screen name="profile" listeners={refreshTutorialTargetsAfterTransition('/profile')} />
-        <Stack.Screen name="settings/[category]" />
+        <Stack.Screen name="settings/[category]" listeners={refreshTutorialTargetsAfterTransition('/settings/[category]')} />
+        <Stack.Screen name="tutorial" listeners={refreshTutorialTargetsAfterTransition('/tutorial')} />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen
           name="add"
@@ -345,6 +349,7 @@ function RootNavigator() {
         />
         <Stack.Screen
           name="goal-edit"
+          listeners={refreshTutorialTargetsAfterTransition('/goal-edit')}
           options={{
             presentation: 'modal',
             animation: 'slide_from_bottom',

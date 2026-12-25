@@ -5,6 +5,7 @@ import { clampTutorialStep, shouldAutoLaunchTutorial, TUTORIAL_STEP_COUNT } from
 test('automatically launches after setup and resumes only eligible unfinished tutorials on the dashboard', () => {
   assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'not_started' }, 'index'), true);
   assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'in_progress' }, 'index'), true);
+  assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'in_progress' }, 'add'), true);
   assert.equal(shouldAutoLaunchTutorial({ onboarded: false, tutorialStatus: 'not_started' }, 'index'), false);
   assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'completed' }, 'index'), false);
   assert.equal(shouldAutoLaunchTutorial({ onboarded: true, tutorialStatus: 'skipped' }, 'index'), false);
@@ -12,10 +13,10 @@ test('automatically launches after setup and resumes only eligible unfinished tu
 });
 
 test('clamps persisted tutorial progress to the configured step count', () => {
-  assert.equal(TUTORIAL_STEP_COUNT, 6);
+  assert.ok(TUTORIAL_STEP_COUNT >= 50 && TUTORIAL_STEP_COUNT <= 65);
   assert.equal(clampTutorialStep(1), 1);
   assert.equal(clampTutorialStep(4.9), 4);
   assert.equal(clampTutorialStep(0), 1);
-  assert.equal(clampTutorialStep(50), 6);
+  assert.equal(clampTutorialStep(100), TUTORIAL_STEP_COUNT);
   assert.equal(clampTutorialStep(Number.NaN), 1);
 });

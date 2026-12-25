@@ -28,10 +28,14 @@ import {
   deleteDemoExpense,
   deleteDemoGoal,
   deleteDemoIncome,
+  removeDemoZeroSpendDay,
+  setDemoBudget,
+  setDemoZeroSpendDay,
   updateDemoExpense,
   updateDemoGoal,
   updateDemoIncome,
 } from '@/tutorial-demo.mjs';
+import { clampTutorialStep } from '@/tutorial-state.mjs';
 
 export type Category = 'Food' | 'Transport' | 'Study' | 'Social' | 'Shopping' | 'Other';
 export type Reflection = 'Planned' | 'Spontaneous' | 'Needed' | 'Just wanted it';
@@ -396,47 +400,6 @@ async function reconcileMonthlyRollover(db: SQLiteDatabase, now: Date) {
         cycleStartDate
       );
     }
-  });
-}
-
-async function readCycleLedgerTotals(
-  db: SQLiteDatabase,
-  cycleStartDate: Date,
-  cycleEndDate: Date
-) {
-  const [expenseRows, incomeRows, goalRows] = await Promise.all([
-    db.getAllAsync<{ id: number; amount_minor: number; occurred_at: string }>(
-      'SELECT id, amount_minor, occurred_at FROM expenses'
-    ),
-    db.getAllAsync<{ id: number; amount_minor: number; occurred_at: string }>(
-      'SELECT id, amount_minor, occurred_at FROM incomes'
-    ),
-    db.getAllAsync<{
-      id: number;
-      kind: 'deposit' | 'withdrawal';
-      amount_minor: number;
-      occurred_at: string;
-    }>('SELECT id, kind, amount_minor, occurred_at FROM goal_transactions'),
-  ]);
-  return calculateCycleLedgerTotals({
-    cycleStartDate,
-    cycleEndDate,
-    expenses: expenseRows.map((row) => ({
-      id: row.id,
-      amountMinor: row.amount_minor,
-      occurredAt: row.occurred_at,
-    })),
-    incomes: incomeRows.map((row) => ({
-      id: row.id,
-      amountMinor: row.amount_minor,
-      occurredAt: row.occurred_at,
-    })),
-    goalTransactions: goalRows.map((row) => ({
-      id: row.id,
-      kind: row.kind,
-      amountMinor: row.amount_minor,
-      occurredAt: row.occurred_at,
-    })),
   });
 }
 
@@ -978,7 +941,7 @@ type Store = {
   zeroSpendDays: string[];
   tutorialMode: boolean;
   savePreferences: (p: Partial<Preferences>) => Promise<void>;
-  startTutorial: () => Promise<void>;
+  startTutorial: (resume?: boolean) => Promise<void>;
   setTutorialStep: (step: number) => Promise<void>;
   finishTutorial: (status: Extract<TutorialStatus, 'completed' | 'skipped'>) => Promise<void>;
   addExpense: (e: ExpenseInput) => Promise<void>;
@@ -1051,6 +1014,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
     goals: Goal[];
     goalRecords: Goal[];
     goalTransactions: GoalTransaction[];
+    budgets: Record<string, number>;
+    zeroSpendDays: string[];
   } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -1533,7 +1498,23 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   const savePreferences = useCallback(
     async (patch: Partial<Preferences>) => {
       if (tutorialMode) {
-        setPreferences((current) => ({ ...current, ...patch }));
+        setPreferences((current) => {
+          const next = { ...current, ...patch };
+          if (patch.budgetingMode === 'monthly_cycle') {
+            const resetDay = patch.cycleStartDay ?? current.cycleStartDay;
+            next.monthlyEffectiveAt =
+              nextCycleStart(new Date(), resetDay).toISOString();
+          } else if (patch.budgetingMode === 'no_cycle') {
+            next.monthlyEffectiveAt = null;
+          } else if (
+            patch.cycleStartDay !== undefined &&
+            current.budgetingMode === 'monthly_cycle'
+          ) {
+            next.monthlyEffectiveAt =
+              nextCycleStart(new Date(), patch.cycleStartDay).toISOString();
+          }
+          return next;
+        });
         return;
       }
       await runMonitoredMutation(async () => {
@@ -1577,23 +1558,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           next.noCycleIncomesThroughId = cutoffs.incomesThroughId;
           next.noCycleGoalTransactionsThroughId = cutoffs.goalTransactionsThroughId;
           next.monthlyEffectiveAt = null;
-        } else if (targetMode === 'monthly_cycle' && patch.budgetingMode === 'monthly_cycle') {
-          next.monthlyEffectiveAt = null;
-          if (currentNoCycleActive) {
-            const balance = (await calculateStoredAvailableBalance(db, stored, now, true)).availableMinor;
-            const cycleStartDate = cycleStart(now, next.cycleStartDay);
-            const totals = await readCycleLedgerTotals(
-              db,
-              cycleStartDate,
-              new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
-            );
-            next.monthlyRolloverMinor = calculateRolloverForAvailableBalance({
-              availableMinor: balance,
-              allowanceMinor: next.allowanceMinor,
-              cycleTotals: totals,
-            });
-            next.monthlyRolloverCycleStart = localDateKey(cycleStartDate);
-          }
+        } else if (
+          targetMode === 'monthly_cycle' &&
+          patch.budgetingMode === 'monthly_cycle' &&
+          currentNoCycleActive
+        ) {
+          next.monthlyEffectiveAt = nextCycleStart(now, next.cycleStartDay).toISOString();
         } else if (
           targetMode === 'monthly_cycle' &&
           next.monthlyEffectiveAt !== null &&
@@ -2139,7 +2109,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const saveBudget = useCallback(
     async (category: string, amountMinor: number) => {
-      if (tutorialMode) return;
+      if (tutorialMode) {
+        setDemoBudget(tutorialDemoRef.current, category, amountMinor);
+        setBudgets(tutorialDemoRef.current.budgets);
+        return;
+      }
       await db.runAsync(
         'INSERT INTO category_budgets(category, amount_minor) VALUES(?,?) ON CONFLICT(category) DO UPDATE SET amount_minor=excluded.amount_minor',
         category,
@@ -2152,9 +2126,13 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const logZeroSpendDay = useCallback(
     async (dateKey: string) => {
-      if (tutorialMode) return;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) {
         throw new Error('Invalid zero-spend day.');
+      }
+      if (tutorialMode) {
+        setDemoZeroSpendDay(tutorialDemoRef.current, dateKey);
+        setZeroSpendDays(tutorialDemoRef.current.zeroSpendDays);
+        return;
       }
       const createdAt = new Date().toISOString();
       await db.runAsync('INSERT OR IGNORE INTO zero_spend_days (date_key, created_at) VALUES (?, ?)', dateKey, createdAt);
@@ -2165,7 +2143,11 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const removeZeroSpendDay = useCallback(
     async (dateKey: string) => {
-      if (tutorialMode) return;
+      if (tutorialMode) {
+        removeDemoZeroSpendDay(tutorialDemoRef.current, dateKey);
+        setZeroSpendDays(tutorialDemoRef.current.zeroSpendDays);
+        return;
+      }
       await db.runAsync('DELETE FROM zero_spend_days WHERE date_key = ?', dateKey);
       setZeroSpendDays((current) => current.filter((day) => day !== dateKey));
     },
@@ -2193,13 +2175,15 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
     await resetBudgetAlertBaseline();
   }, [db, refresh, resetBudgetAlertBaseline, tutorialMode]);
 
-  const startTutorial = useCallback(async () => {
+  const startTutorial = useCallback(async (resume = false) => {
     if (tutorialMode) return;
     clearTutorialActions();
+    const tutorialStep = resume ? clampTutorialStep(preferences.tutorialStep) : 1;
     await db.runAsync(
-      "UPDATE preferences SET tutorial_status='in_progress', tutorial_step=1, tutorial_version=2 WHERE id=1"
+      "UPDATE preferences SET tutorial_status='in_progress', tutorial_step=?, tutorial_version=2 WHERE id=1",
+      tutorialStep
     );
-    setActiveTutorialStep(0);
+    setActiveTutorialStep(tutorialStep - 1);
     tutorialDemoRef.current = createTutorialDemoState();
     tutorialOriginalThemeRef.current = preferences.themeMode;
     tutorialOriginalPreferencesRef.current = { ...preferences };
@@ -2209,20 +2193,29 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       goals,
       goalRecords,
       goalTransactions,
+      budgets,
+      zeroSpendDays,
     };
     setExpenses([]);
     setIncomes([]);
     setGoals([]);
     setGoalRecords([]);
     setGoalTransactions([]);
+    setBudgets({});
+    setZeroSpendDays([]);
     setTutorialMode(true);
     setPreferences((current) => ({
       ...current,
+      allowanceMinor: preferences.allowanceMinor > 0 ? preferences.allowanceMinor : 500000,
+      budgetingMode: 'monthly_cycle',
+      monthlyEffectiveAt: null,
+      monthlyRolloverMinor: 0,
+      monthlyRolloverCycleStart: null,
       tutorialStatus: 'in_progress',
-      tutorialStep: 1,
+      tutorialStep,
       tutorialVersion: 2,
     }));
-  }, [db, expenses, incomes, goals, goalRecords, goalTransactions, preferences, tutorialMode]);
+  }, [budgets, db, expenses, incomes, goals, goalRecords, goalTransactions, preferences, tutorialMode, zeroSpendDays]);
 
   const setTutorialStep = useCallback(async (step: number) => {
     if (!Number.isInteger(step) || step < 1 || step > TUTORIAL_STEPS.length) {
@@ -2260,6 +2253,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       setGoals(original.goals);
       setGoalRecords(original.goalRecords);
       setGoalTransactions(original.goalTransactions);
+      setBudgets(original.budgets);
+      setZeroSpendDays(original.zeroSpendDays);
       tutorialOriginalDataRef.current = null;
     }
     tutorialOriginalPreferencesRef.current = null;

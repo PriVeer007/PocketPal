@@ -4,11 +4,14 @@ export const TUTORIAL_STEP_COUNT = TUTORIAL_STEPS.length;
 const resumableStatuses = new Set(['not_started', 'in_progress']);
 
 export function shouldAutoLaunchTutorial(preferences, route) {
-  return Boolean(
-    preferences?.onboarded &&
-      route === 'index' &&
-      resumableStatuses.has(preferences.tutorialStatus)
-  );
+  if (!preferences?.onboarded) return false;
+  if (preferences.tutorialStatus === 'in_progress') {
+    return route !== 'onboarding';
+  }
+  if (preferences.tutorialStatus === 'not_started') {
+    return route === 'index';
+  }
+  return false;
 }
 
 export function clampTutorialStep(step) {

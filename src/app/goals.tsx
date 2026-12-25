@@ -32,6 +32,14 @@ export default function GoalsScreen() {
   const completedCount = goals.filter((g) => (goalBalances[g.id] ?? g.savedMinor) >= g.targetMinor).length;
 
   const confirmDelete = (goal: Goal) => {
+    if (tutorialMode) {
+      void removeGoal(goal.id).then(() => {
+        markTutorialAction('delete-demo-goal');
+      }).catch(() => {
+        Alert.alert('Could Not Delete Goal', 'Please try again.');
+      });
+      return;
+    }
     Alert.alert(
       'Remove This Goal?',
       `“${goal.name}” will be closed. Any remaining savings will be returned to your available budget, and its history will be kept.`,
@@ -162,16 +170,19 @@ export default function GoalsScreen() {
                         </SpotlightTarget>
                       )}
 
-                      <ActionButton
-                        label="Edit"
-                        variant="quiet"
-                        onPress={() =>
-                          router.push({
-                            pathname: '/goal-edit',
-                            params: { id: goal.id.toString() },
-                          })
-                        }
-                      />
+                      <SpotlightTarget targetId="goal-edit">
+                        <ActionButton
+                          label="Edit"
+                          variant="quiet"
+                          onPress={() => {
+                            if (tutorialMode) markTutorialAction('open-demo-goal-edit');
+                            router.push({
+                              pathname: '/goal-edit',
+                              params: { id: goal.id.toString() },
+                            });
+                          }}
+                        />
+                      </SpotlightTarget>
 
                       {savedMinor > 0 ? (
                         <SpotlightTarget targetId="goal-withdraw">
