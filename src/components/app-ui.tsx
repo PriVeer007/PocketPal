@@ -59,7 +59,7 @@ const ScaffoldFloatingAddContext = createContext(false);
 const TutorialScreenRouteContext = createContext<string | undefined>(undefined);
 const TutorialScrollContext = createContext<((targetId: string) => Promise<boolean>) | undefined>(undefined);
 
-function useActiveTutorialStep() {
+export function useActiveTutorialStep() {
   const [stepIndex, setStepIndex] = useState(getActiveTutorialStepIndex());
   useEffect(() => subscribeActiveTutorialStep(setStepIndex), []);
   return getTutorialStep(stepIndex);
@@ -68,17 +68,42 @@ function useActiveTutorialStep() {
 function measureTutorialView(
   node: React.ComponentRef<typeof View> | null,
   registration: ReturnType<typeof createTutorialTargetRegistration> | null,
-  complete?: (rect: SpotlightRect | null) => void
+  complete?: (rect: SpotlightRect | null) => void,
+  targetId?: string,
+  targetSelector?: string
 ) {
   if (!node || !registration) {
     complete?.(null);
+    return;
+  }
+  const webNode = node as unknown as {
+    getBoundingClientRect?: () => DOMRect;
+    querySelector?: (selector: string) => Element | null;
+  };
+  if (Platform.OS === 'web' && webNode.getBoundingClientRect) {
+    const selectorElement = targetSelector ? document.querySelector(targetSelector) : null;
+    const webElement = (selectorElement ??
+      document.getElementById(targetId ?? '') ??
+      webNode.querySelector?.('button') ??
+      webNode) as {
+      getBoundingClientRect: () => DOMRect;
+    };
+    const rect = webElement.getBoundingClientRect();
+    const measured = rect.width > 0 && rect.height > 0
+      ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height }
+      : null;
+    registration.update(
+      measured,
+      (callback) => measureTutorialView(node, registration, callback, targetId, targetSelector)
+    );
+    complete?.(measured);
     return;
   }
   node.measureInWindow((x, y, width, height) => {
     const rect = width > 0 && height > 0 ? { x, y, width, height } : null;
     registration.update(
       rect,
-      (callback) => measureTutorialView(node, registration, callback)
+      (callback) => measureTutorialView(node, registration, callback, targetId, targetSelector)
     );
     complete?.(rect);
   });
@@ -265,12 +290,14 @@ export function SpotlightTarget({
   children,
   style,
   route,
+  targetSelector,
   spotlightShape = 'rounded',
   spotlightRadius = 14,
 }: PropsWithChildren<{
   targetId: string;
   style?: ViewStyle | ViewStyle[];
   route?: string;
+  targetSelector?: string;
   spotlightShape?: 'rounded' | 'rect' | 'circle';
   spotlightRadius?: number;
 }>) {
@@ -283,9 +310,9 @@ export function SpotlightTarget({
 
   const measure = useCallback(
     (complete?: (rect: SpotlightRect | null) => void) => {
-      measureTutorialView(ref.current, registrationRef.current, complete);
+      measureTutorialView(ref.current, registrationRef.current, complete, targetId, targetSelector);
     },
-    []
+    [targetId, targetSelector]
   );
 
   useEffect(() => {
@@ -314,6 +341,7 @@ export function SpotlightTarget({
       ref={ref}
       collapsable={false}
       onLayout={() => measure()}
+      nativeID={targetId}
       style={style}
     >
       {children}
@@ -477,6 +505,7 @@ export function Screen({
   scroll = true,
   hasBottomNav = true,
   tutorialScrollRoute,
+  tutorialHeaderTarget,
 }: PropsWithChildren<{
   title?: string;
   eyebrow?: string;
@@ -484,6 +513,7 @@ export function Screen({
   scroll?: boolean;
   hasBottomNav?: boolean;
   tutorialScrollRoute?: string;
+  tutorialHeaderTarget?: string;
 }>) {
   const p = usePalette();
   const visualStyle = useVisualStyle();
@@ -512,10 +542,8 @@ export function Screen({
     return () => cancelAnimationFrame(frame);
   }, [pathname, tutorialScrollRoute]);
 
-  const content = (
-    <View style={[styles.screenContent, !scroll && styles.screenContentFill]}>
-      {title ? (
-        <ScreenMotion
+  const header = title ? (
+    <ScreenMotion
           style={styles.header}
           disableAnimation={tutorialMode}
           delay={0}
@@ -532,7 +560,13 @@ export function Screen({
           </View>
           {action}
         </ScreenMotion>
-      ) : null}
+  ) : null;
+
+  const content = (
+    <View style={[styles.screenContent, !scroll && styles.screenContentFill]}>
+      {tutorialHeaderTarget && header ? (
+        <SpotlightTarget targetId={tutorialHeaderTarget}>{header}</SpotlightTarget>
+      ) : header}
       <ScreenMotion
         style={[styles.screenBody, !scroll && styles.screenBodyFill]}
         disableAnimation={tutorialMode}
@@ -1020,9 +1054,17 @@ export function BottomNav() {
         );
         return (
           <View key={tab.path} style={styles.tabSlot}>
-            {tab.path === '/activity' || tab.path === '/goals'
+            {tab.path === '/activity' || tab.path === '/goals' || tab.path === '/insights' || tab.path === '/profile'
               ? <SpotlightTarget
-                  targetId={tab.path === '/activity' ? 'activity-tab' : 'goals-tab'}
+                  targetId={
+                    tab.path === '/activity'
+                      ? 'activity-tab'
+                      : tab.path === '/goals'
+                      ? 'goals-tab'
+                      : tab.path === '/insights'
+                      ? 'insights-tab'
+                      : 'profile-tab'
+                  }
                   route="/"
                   style={styles.tabSlot}
                 >

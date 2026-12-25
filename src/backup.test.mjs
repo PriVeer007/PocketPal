@@ -8,6 +8,7 @@ import {
   calculateBudgetSummary,
   calculateCycleLedgerTotals,
   calculateNoCycleSummary,
+  calculateSpendingProfile,
   generateBackupJSON,
   generateExpensesCSV,
   getBudgetModeState,
@@ -15,7 +16,9 @@ import {
   reconcileGoalBalances,
   sumReservedSavingsMinor,
   validateBackupPayload,
+  weeklySpendTrend,
 } from './finance.mjs';
+import { saveBackupWithDirectoryPicker } from './backup-export.mjs';
 import {
   DEFAULT_RESTORE_FILE_SIZE_BYTES,
   MAX_PASTED_BACKUP_CHARS,
@@ -87,7 +90,16 @@ function createIsolatedDatabase() {
       in_app_budget_alerts_enabled INTEGER NOT NULL DEFAULT 1,
       daily_check_in_enabled INTEGER NOT NULL DEFAULT 0,
       daily_check_in_hour INTEGER NOT NULL DEFAULT 20,
-      daily_check_in_minute INTEGER NOT NULL DEFAULT 0
+      daily_check_in_minute INTEGER NOT NULL DEFAULT 0,
+      sound_effects_enabled INTEGER NOT NULL DEFAULT 1,
+      sound_volume REAL NOT NULL DEFAULT 0.6,
+      haptics_enabled INTEGER NOT NULL DEFAULT 1,
+      animation_mode TEXT NOT NULL DEFAULT 'full',
+      celebrations_enabled INTEGER NOT NULL DEFAULT 1,
+      visual_style TEXT NOT NULL DEFAULT 'original',
+      tutorial_status TEXT NOT NULL DEFAULT 'not_started',
+      tutorial_step INTEGER NOT NULL DEFAULT 1,
+      tutorial_version INTEGER NOT NULL DEFAULT 2
     );
     CREATE TABLE expenses (id INTEGER PRIMARY KEY, amount_minor INTEGER NOT NULL, title TEXT NOT NULL, category TEXT NOT NULL, occurred_at TEXT NOT NULL, reflection TEXT, note TEXT, created_at TEXT NOT NULL);
     CREATE TABLE incomes (id INTEGER PRIMARY KEY, amount_minor INTEGER NOT NULL, title TEXT NOT NULL, source TEXT NOT NULL, occurred_at TEXT NOT NULL, note TEXT, created_at TEXT NOT NULL);
@@ -110,15 +122,20 @@ function restoreIntoIsolatedDatabase(db, backup) {
       monthly_effective_at, monthly_rollover_minor, monthly_rollover_cycle_start,
       theme_mode, pacing_mode, onboarded, budget_notifications_enabled,
       in_app_budget_alerts_enabled, daily_check_in_enabled,
-      daily_check_in_hour, daily_check_in_minute
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      daily_check_in_hour, daily_check_in_minute, sound_effects_enabled,
+      sound_volume, haptics_enabled, animation_mode, celebrations_enabled,
+      visual_style, tutorial_status, tutorial_step, tutorial_version
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       p.name, p.currency, p.allowanceMinor, p.cycleStartDay, p.budgetingMode,
       p.noCycleOpeningBalanceMinor, p.noCycleExpensesThroughId,
       p.noCycleIncomesThroughId, p.noCycleGoalTransactionsThroughId,
       p.monthlyEffectiveAt, p.monthlyRolloverMinor ?? 0, p.monthlyRolloverCycleStart ?? null,
       p.themeMode, p.pacingMode, Number(p.onboarded),
       Number(p.budgetNotificationsEnabled ?? true), Number(p.inAppBudgetAlertsEnabled ?? true),
-      Number(p.dailyCheckInEnabled ?? false), p.dailyCheckInHour ?? 20, p.dailyCheckInMinute ?? 0
+      Number(p.dailyCheckInEnabled ?? false), p.dailyCheckInHour ?? 20, p.dailyCheckInMinute ?? 0,
+      Number(p.soundEffectsEnabled ?? true), p.soundVolume ?? 0.6, Number(p.hapticsEnabled ?? true),
+      p.animationMode ?? 'full', Number(p.celebrationsEnabled ?? true), p.visualStyle ?? 'original',
+      p.tutorialStatus ?? 'not_started', p.tutorialStep ?? 1, 2
     );
     db.exec('DELETE FROM expenses; DELETE FROM incomes; DELETE FROM goals; DELETE FROM goal_transactions; DELETE FROM category_budgets; DELETE FROM zero_spend_days;');
     for (const e of backup.expenses) {
@@ -178,6 +195,15 @@ function exportIsolatedDatabase(db) {
     dailyCheckInEnabled: Boolean(row.daily_check_in_enabled),
     dailyCheckInHour: row.daily_check_in_hour,
     dailyCheckInMinute: row.daily_check_in_minute,
+    soundEffectsEnabled: Boolean(row.sound_effects_enabled),
+    soundVolume: row.sound_volume,
+    hapticsEnabled: Boolean(row.haptics_enabled),
+    animationMode: row.animation_mode,
+    celebrationsEnabled: Boolean(row.celebrations_enabled),
+    visualStyle: row.visual_style,
+    tutorialStatus: row.tutorial_status,
+    tutorialStep: row.tutorial_step,
+    tutorialVersion: row.tutorial_version,
   };
   const expenses = db.prepare('SELECT id, amount_minor AS amountMinor, title, category, occurred_at AS occurredAt, reflection, note FROM expenses ORDER BY id').all();
   const incomes = db.prepare('SELECT id, amount_minor AS amountMinor, title, source, occurred_at AS occurredAt, note FROM incomes ORDER BY id').all();
@@ -191,11 +217,20 @@ function exportIsolatedDatabase(db) {
 }
 
 function financialSummary(backup) {
-  const start = new Date('2026-12-01T00:00:00.000Z');
-  const through = new Date('2026-12-20T23:59:59.999Z');
+  const transactions = [...backup.expenses, ...(backup.incomes ?? []), ...(backup.goalTransactions ?? [])];
+  const earliest = transactions
+    .map(({ occurredAt }) => Date.parse(occurredAt))
+    .filter(Number.isFinite)
+    .sort((left, right) => left - right)[0];
+  const cycleStart = backup.preferences.monthlyRolloverCycleStart ??
+    (earliest === undefined ? '2026-11-01' : new Date(earliest).toISOString().slice(0, 7) + '-01');
+  const start = new Date(`${cycleStart.slice(0, 10)}T00:00:00.000Z`);
+  const end = new Date(start);
+  end.setUTCMonth(end.getUTCMonth() + 1);
+  const through = new Date(end.getTime() - 1);
   const totals = calculateCycleLedgerTotals({
     cycleStartDate: start,
-    cycleEndDate: new Date('2027-01-01T00:00:00.000Z'),
+    cycleEndDate: end,
     expenses: backup.expenses,
     incomes: backup.incomes,
     goalTransactions: backup.goalTransactions,
@@ -288,6 +323,134 @@ test('restore limits scale to device memory and bound paste/file sizes', () => {
   assert.equal(getRestoreFileSizeLimitBytes({ deviceMemoryBytes: 1024 * mib }), Math.floor(1024 * mib * 0.005));
   assert.equal(getRestoreFileSizeLimitBytes({}), DEFAULT_RESTORE_FILE_SIZE_BYTES);
   assert.equal(MAX_PASTED_BACKUP_CHARS, 5 * mib);
+});
+
+test('Android SAF backup export validates, writes, verifies, and prevents duplicate picker launches', async () => {
+  const json = generateBackupJSON({ name: 'Export test', currency: 'INR' }, [], [], {});
+  const savedFiles = [];
+  let releasePicker;
+  const pickerPromise = new Promise((resolve) => {
+    releasePicker = resolve;
+  });
+  const directory = {
+    createFile(name, mimeType) {
+      assert.equal(mimeType, 'application/json');
+      const file = {
+        name,
+        contents: '',
+        async write(contents) {
+          this.contents = contents;
+        },
+        async text() {
+          return this.contents;
+        },
+      };
+      savedFiles.push(file);
+      return file;
+    },
+  };
+  const inProgressRef = { current: false };
+  const logger = { info() {}, error() {} };
+  const firstExport = saveBackupWithDirectoryPicker(json, {
+    pickDirectory: () => pickerPromise,
+    now: () => new Date('2026-12-18T12:00:00.000Z'),
+    logger,
+    inProgressRef,
+  });
+  const duplicateExport = await saveBackupWithDirectoryPicker(json, {
+    pickDirectory: async () => directory,
+    logger,
+    inProgressRef,
+  });
+
+  assert.deepEqual(duplicateExport, { status: 'busy' });
+  releasePicker(directory);
+  const firstResult = await firstExport;
+  assert.equal(firstResult.status, 'saved');
+  assert.match(firstResult.fileName, /^PocketPal-Backup-20261218T120000-\d+\.json$/);
+  assert.equal(savedFiles[0].contents, json);
+  assert.deepEqual(validateBackupPayload(JSON.parse(savedFiles[0].contents)), {
+    version: 2,
+    expenseCount: 0,
+    incomeCount: 0,
+    goalCount: 0,
+    goalTransactionCount: 0,
+    zeroSpendCount: 0,
+  });
+  assert.equal(inProgressRef.current, false);
+
+  const secondResult = await saveBackupWithDirectoryPicker(json, {
+    pickDirectory: async () => directory,
+    now: () => new Date('2026-12-18T12:00:00.000Z'),
+    logger,
+    inProgressRef,
+  });
+  assert.equal(secondResult.status, 'saved');
+  assert.notEqual(secondResult.fileName, firstResult.fileName);
+  assert.equal(savedFiles.length, 2);
+});
+
+test('Android SAF backup export treats picker cancellation separately from errors', async () => {
+  const json = generateBackupJSON({ name: 'Export test', currency: 'INR' }, [], [], {});
+  const loggerCalls = [];
+  const logger = {
+    info: (...args) => loggerCalls.push(['info', ...args]),
+    error: (...args) => loggerCalls.push(['error', ...args]),
+  };
+  const inProgressRef = { current: false };
+  let fileCreated = false;
+  const result = await saveBackupWithDirectoryPicker(json, {
+    pickDirectory: async () => {
+      throw new Error('The file picker was cancelled by the user');
+    },
+    logger,
+    inProgressRef,
+  });
+  assert.deepEqual(result, { status: 'cancelled' });
+  assert.equal(fileCreated, false);
+  assert.equal(inProgressRef.current, false);
+  assert.equal(loggerCalls.some(([level]) => level === 'error'), false);
+
+  await assert.rejects(
+    saveBackupWithDirectoryPicker(json, {
+      pickDirectory: async () => ({
+        createFile() {
+          fileCreated = true;
+          return {
+            async write() {
+              throw new Error('Provider write failed');
+            },
+            async text() {
+              return '';
+            },
+          };
+        },
+      }),
+      logger,
+      inProgressRef,
+    }),
+    /Provider write failed/
+  );
+  assert.equal(fileCreated, true);
+  assert.equal(inProgressRef.current, false);
+  const failureLog = loggerCalls.find(([level]) => level === 'error');
+  assert.ok(failureLog);
+  assert.match(failureLog[2].stack, /Provider write failed/);
+});
+
+test('Android SAF backup export rejects invalid JSON before opening the picker', async () => {
+  let pickerOpened = false;
+  await assert.rejects(
+    saveBackupWithDirectoryPicker('{not json', {
+      pickDirectory: async () => {
+        pickerOpened = true;
+        return null;
+      },
+      logger: { info() {}, error() {} },
+    }),
+    SyntaxError
+  );
+  assert.equal(pickerOpened, false);
 });
 
 test('progressively larger JSON backup files restore with exact counts and financial totals', () => {
@@ -403,14 +566,16 @@ test('restore screen retains controlled paste and forwards only validated data t
   assert.doesNotMatch(restoreScreen, /setJsonText\(parsedFile/);
 });
 
-test('all bundled version-one backups remain compatible', () => {
+test('all bundled backups validate with their supported schema versions', () => {
   const backupDirectory = path.join(process.cwd(), 'demo-backups');
   const backupFiles = fs.readdirSync(backupDirectory).filter((file) => file.endsWith('.json'));
   assert.ok(backupFiles.length > 0);
   for (const file of backupFiles) {
     const backup = JSON.parse(fs.readFileSync(path.join(backupDirectory, file), 'utf8'));
-    assert.equal(validateBackupPayload(backup).version, 1, `${file} should remain supported`);
+    assert.ok([1, 2].includes(validateBackupPayload(backup).version), `${file} should remain supported`);
   }
+  const presentationBackup = JSON.parse(fs.readFileSync(demoPath, 'utf8'));
+  assert.equal(validateBackupPayload(presentationBackup).version, 2);
 });
 
 test('synthetic JSON backup restores in isolation with matching ledger totals and re-export state', () => {
@@ -484,13 +649,19 @@ test('synthetic JSON backup restores in isolation with matching ledger totals an
   restoreIntoIsolatedDatabase(db, original);
   const restored = exportIsolatedDatabase(db);
   const restoredSummary = financialSummary(restored);
-  for (const key of ['preferences', 'expenses', 'incomes', 'goals', 'goalTransactions', 'budgets', 'zeroSpendDays']) {
+  for (const key of ['expenses', 'incomes', 'goals', 'goalTransactions', 'budgets', 'zeroSpendDays']) {
     assert.deepEqual(restored[key], original[key], `restored ${key} should match the exported value`);
+  }
+  for (const [key, value] of Object.entries(original.preferences)) {
+    assert.equal(restored.preferences[key], value, `restored preference ${key} should match the exported value`);
   }
   assert.deepEqual(restoredSummary, originalSummary);
   const reexported = exportIsolatedDatabase(db);
-  for (const key of ['preferences', 'expenses', 'incomes', 'goals', 'goalTransactions', 'budgets', 'zeroSpendDays']) {
+  for (const key of ['expenses', 'incomes', 'goals', 'goalTransactions', 'budgets', 'zeroSpendDays']) {
     assert.deepEqual(reexported[key], original[key], `re-exported ${key} should preserve the financial state`);
+  }
+  for (const [key, value] of Object.entries(original.preferences)) {
+    assert.equal(reexported.preferences[key], value, `re-exported preference ${key} should be preserved`);
   }
   assert.equal(getBudgetModeState(restored.preferences, new Date('2026-12-20')).activeMode, 'monthly_cycle');
   assert.equal(sumReservedSavingsMinor(reconcileGoalBalances(restored.goals, restored.goalTransactions)), 65000);
@@ -543,10 +714,14 @@ test('production restore validates before enabling its bypass and applies data t
   assert.ok(transactionIndex > applyStart && transactionIndex < importIndex);
 });
 
-test('presentation backup covers every day and round-trips through isolated SQLite', () => {
+test('presentation backup covers the requested dates and round-trips through isolated SQLite', () => {
   assert.ok(fs.existsSync(demoPath), 'presentation backup must exist');
-  const backup = JSON.parse(fs.readFileSync(demoPath, 'utf8'));
+  const backupText = fs.readFileSync(demoPath, 'utf8');
+  const backup = JSON.parse(backupText);
   assert.doesNotThrow(() => validateBackupPayload(backup));
+  const parsedBackup = parseRestoreBackupJSON(backupText);
+  assert.equal(parsedBackup.info.version, 2);
+  assert.equal(parsedBackup.info.zeroSpendCount, 4);
 
   const financialTransactions = [...backup.expenses, ...backup.incomes];
   const dateKeys = financialTransactions
@@ -560,23 +735,39 @@ test('presentation backup covers every day and round-trips through isolated SQLi
   for (const records of [backup.expenses, backup.incomes, backup.goalTransactions]) {
     const timestamps = records.map(({ occurredAt }) => Date.parse(occurredAt));
     assert.deepEqual(timestamps, [...timestamps].sort((a, b) => a - b), 'each transaction ledger must be chronologically ordered');
+    assert.ok(records.every(({ occurredAt }) => occurredAt >= '2026-11-12T00:00:00.000Z' && occurredAt < '2026-12-17T00:00:00.000Z'));
   }
-  const start = new Date(`${dateKeys[0]}T00:00:00.000Z`);
-  const end = new Date(`${dateKeys.at(-1)}T00:00:00.000Z`);
+  assert.ok(backup.goals.every(({ createdAt }) => createdAt >= '2026-11-12T00:00:00.000Z' && createdAt < '2026-12-17T00:00:00.000Z'));
+  const start = new Date('2026-11-12T00:00:00.000Z');
+  const end = new Date('2026-12-16T00:00:00.000Z');
   const calendarDays = Math.round((end - start) / 86400000) + 1;
-  assert.ok(calendarDays >= 40, 'presentation data must cover at least 40 calendar days');
-  assert.notEqual(dateKeys[0].slice(0, 7), dateKeys.at(-1).slice(0, 7), 'coverage must cross a month boundary');
+  assert.equal(calendarDays, 35, 'coverage must run from November 12 through December 16, 2026');
+  assert.equal(new Set(dateKeys).size, calendarDays - backup.zeroSpendDays.length);
+  assert.equal(dateKeys[0], '2026-11-12');
+  assert.equal(dateKeys.at(-1), '2026-12-16');
 
   const countByDate = new Map();
   for (const dateKey of dateKeys) countByDate.set(dateKey, (countByDate.get(dateKey) ?? 0) + 1);
+  const zeroSpendSet = new Set(backup.zeroSpendDays);
+  assert.equal(zeroSpendSet.size, 4, 'include 3–5 zero-spend days');
+  for (const dateKey of zeroSpendSet) {
+    const weekday = new Date(`${dateKey}T00:00:00.000Z`).getUTCDay();
+    assert.ok(weekday !== 0 && weekday !== 6, `${dateKey} must be a weekday zero-spend day`);
+    assert.ok(!backup.expenses.some((expense) => expense.occurredAt.slice(0, 10) === dateKey), `${dateKey} must have no expenses`);
+    assert.ok(dateKey >= '2026-11-12' && dateKey <= '2026-12-16');
+  }
   for (let day = 0; day < calendarDays; day += 1) {
     const date = new Date(start);
     date.setUTCDate(date.getUTCDate() + day);
     const dateKey = date.toISOString().slice(0, 10);
-    assert.ok(countByDate.has(dateKey), `${dateKey} must be represented`);
-    assert.ok(countByDate.get(dateKey) >= 2, `${dateKey} must have at least two income/expense transactions`);
+    if (zeroSpendSet.has(dateKey)) {
+      assert.equal(countByDate.get(dateKey) ?? 0, 0, `${dateKey} must have no transactions`);
+    } else {
+      assert.ok(countByDate.has(dateKey), `${dateKey} must be represented`);
+      assert.ok(countByDate.get(dateKey) >= 2, `${dateKey} must have at least two income/expense transactions`);
+    }
   }
-  assert.ok(financialTransactions.length >= 80, 'presentation data must include at least 80 qualifying transactions');
+  assert.ok(financialTransactions.length >= (calendarDays - zeroSpendSet.size) * 2);
 
   const allIds = [...financialTransactions, ...backup.goalTransactions].map(({ id }) => id);
   assert.equal(new Set(allIds).size, allIds.length, 'all income, expense, and savings transaction IDs must be unique');
@@ -591,9 +782,50 @@ test('presentation backup covers every day and round-trips through isolated SQLi
   for (const source of ['Allowance', 'Scholarship', 'Part-time work', 'Freelance', 'Other']) {
     assert.ok(backup.incomes.some((income) => income.source === source), `dataset must include ${source} income`);
   }
-  assert.ok(backup.incomes.some((income) => income.source === 'Design award'), 'dataset must include a custom income source');
+  for (const category of ['Food', 'Transport', 'Study', 'Social', 'Shopping', 'Other']) {
+    assert.ok(backup.expenses.some((expense) => expense.category === category), `dataset must include ${category} expenses`);
+  }
+  const spendByDayType = {
+    weekday: { amountMinor: 0, days: 0 },
+    weekend: { amountMinor: 0, days: 0 },
+  };
+  for (let day = 0; day < calendarDays; day += 1) {
+    const date = new Date(start);
+    date.setUTCDate(date.getUTCDate() + day);
+    const dateKey = date.toISOString().slice(0, 10);
+    const weekday = new Date(`${dateKey}T00:00:00.000Z`).getUTCDay();
+    const totals = spendByDayType[weekday === 0 || weekday === 6 ? 'weekend' : 'weekday'];
+    totals.days += 1;
+    totals.amountMinor += backup.expenses
+      .filter((expense) => expense.occurredAt.slice(0, 10) === dateKey)
+      .reduce((sum, expense) => sum + expense.amountMinor, 0);
+  }
+  assert.ok(
+    spendByDayType.weekend.amountMinor / spendByDayType.weekend.days >
+      spendByDayType.weekday.amountMinor / spendByDayType.weekday.days,
+    'average weekend spending should be higher than weekday spending in this demo'
+  );
 
   const originalSummary = financialSummary(backup);
+  assert.equal(backup.preferences.monthlyRolloverCycleStart, '2026-12-01');
+  assert.equal(
+    originalSummary.budget.availableMinor,
+    backup.preferences.allowanceMinor + backup.preferences.monthlyRolloverMinor + originalSummary.totals.incomeMinor -
+      originalSummary.totals.expenseMinor - originalSummary.totals.savingsActivityMinor
+  );
+  assert.ok(originalSummary.budget.availableMinor > 0);
+  assert.ok(originalSummary.savings.depositsMinor > originalSummary.savings.withdrawalsMinor);
+  const spendingProfile = calculateSpendingProfile({
+    expenses: backup.expenses,
+    from: start,
+    to: new Date('2026-12-16T23:59:59.999Z'),
+    allowanceMinor: backup.preferences.allowanceMinor,
+    savingsTransactions: backup.goalTransactions,
+    trend: weeklySpendTrend(backup.expenses, start, new Date('2026-12-16T23:59:59.999Z')),
+    currency: backup.preferences.currency,
+  });
+  assert.equal(spendingProfile.status, 'ready');
+  assert.notEqual(spendingProfile.persona.id, 'inconsistent');
   const wholeDatasetTotals = calculateCycleLedgerTotals({
     cycleStartDate: start,
     cycleEndDate: new Date(end.getTime() + 86400000),
@@ -607,7 +839,7 @@ test('presentation backup covers every day and round-trips through isolated SQLi
   assert.equal(originalSummary.budget.adjustedCycleBudgetMinor, cycleOpeningFunds);
   const expectedRollover = advanceMonthlyRollover({
     rolloverMinor: 0,
-    cycleStartDate: '2026-10-01',
+    cycleStartDate: '2026-11-01',
     targetCycleStartDate: '2026-12-01',
     cycleStartDay: backup.preferences.cycleStartDay,
     allowanceMinor: backup.preferences.allowanceMinor,

@@ -1,0 +1,947 @@
+{
+  "app": "PocketPal",
+  "version": 2,
+  "schemaVersion": 2,
+  "exportedAt": "2026-12-16T12:09:52.325Z",
+  "preferences": {
+    "name": "Ishaan",
+    "currency": "INR",
+    "allowanceMinor": 1800000,
+    "cycleStartDay": 1,
+    "budgetingMode": "monthly_cycle",
+    "noCycleOpeningBalanceMinor": 0,
+    "noCycleExpensesThroughId": 0,
+    "noCycleIncomesThroughId": 0,
+    "noCycleGoalTransactionsThroughId": 0,
+    "monthlyEffectiveAt": null,
+    "monthlyRolloverMinor": 1819000,
+    "monthlyRolloverCycleStart": "2026-12-01",
+    "themeMode": "system",
+    "pacingMode": "adaptive",
+    "onboarded": true,
+    "tutorialStatus": "completed",
+    "tutorialStep": 1,
+    "tutorialVersion": 2,
+    "budgetNotificationsEnabled": true,
+    "inAppBudgetAlertsEnabled": true,
+    "dailyCheckInEnabled": true,
+    "dailyCheckInHour": 20,
+    "dailyCheckInMinute": 30,
+    "soundEffectsEnabled": true,
+    "soundVolume": 0.6,
+    "hapticsEnabled": true,
+    "animationMode": "full",
+    "celebrationsEnabled": true,
+    "visualStyle": "original"
+  },
+  "expenses": [
+    {
+      "id": 1001,
+      "amountMinor": 8000,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-11-12T03:38:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1002,
+      "amountMinor": 26000,
+      "title": "Room cleaning supplies",
+      "category": "Other",
+      "occurredAt": "2026-11-12T10:30:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1003,
+      "amountMinor": 4500,
+      "title": "Groceries for two quick meals",
+      "category": "Food",
+      "occurredAt": "2026-11-13T03:59:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1004,
+      "amountMinor": 98000,
+      "title": "Lab record and graph sheets",
+      "category": "Study",
+      "occurredAt": "2026-11-13T07:08:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1005,
+      "amountMinor": 14000,
+      "title": "Rain cover for the backpack",
+      "category": "Shopping",
+      "occurredAt": "2026-11-14T03:47:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1006,
+      "amountMinor": 8000,
+      "title": "Lunch thali near the library",
+      "category": "Food",
+      "occurredAt": "2026-11-14T07:54:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1007,
+      "amountMinor": 8000,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-11-15T04:35:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1008,
+      "amountMinor": 4500,
+      "title": "Bus connection after a late lab",
+      "category": "Transport",
+      "occurredAt": "2026-11-15T09:31:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1009,
+      "amountMinor": 2500,
+      "title": "Bus connection after a late lab",
+      "category": "Transport",
+      "occurredAt": "2026-11-15T11:46:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1010,
+      "amountMinor": 13500,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-11-16T04:28:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1011,
+      "amountMinor": 12000,
+      "title": "Notebook for coursework",
+      "category": "Study",
+      "occurredAt": "2026-11-16T09:42:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1012,
+      "amountMinor": 8000,
+      "title": "Refill for a water bottle",
+      "category": "Shopping",
+      "occurredAt": "2026-11-16T14:34:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1013,
+      "amountMinor": 13500,
+      "title": "Dinner with the project group",
+      "category": "Food",
+      "occurredAt": "2026-11-17T04:02:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1014,
+      "amountMinor": 4500,
+      "title": "Bus connection after a late lab",
+      "category": "Transport",
+      "occurredAt": "2026-11-17T08:17:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1015,
+      "amountMinor": 7500,
+      "title": "Used textbook for the next unit",
+      "category": "Study",
+      "occurredAt": "2026-11-17T13:13:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1016,
+      "amountMinor": 6000,
+      "title": "Campus shuttle top-up",
+      "category": "Transport",
+      "occurredAt": "2026-11-18T05:00:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1017,
+      "amountMinor": 38000,
+      "title": "Movie ticket with friends",
+      "category": "Social",
+      "occurredAt": "2026-11-18T11:29:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1018,
+      "amountMinor": 8000,
+      "title": "Groceries for two quick meals",
+      "category": "Food",
+      "occurredAt": "2026-11-20T03:02:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1019,
+      "amountMinor": 8000,
+      "title": "Refill for a water bottle",
+      "category": "Shopping",
+      "occurredAt": "2026-11-20T08:46:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1020,
+      "amountMinor": 13500,
+      "title": "Lunch thali near the library",
+      "category": "Food",
+      "occurredAt": "2026-11-20T12:52:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1021,
+      "amountMinor": 11000,
+      "title": "Groceries for two quick meals",
+      "category": "Food",
+      "occurredAt": "2026-11-21T04:14:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1022,
+      "amountMinor": 115000,
+      "title": "Rain cover for the backpack",
+      "category": "Shopping",
+      "occurredAt": "2026-11-21T09:38:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1023,
+      "amountMinor": 33000,
+      "title": "Laundry detergent and supplies",
+      "category": "Shopping",
+      "occurredAt": "2026-11-22T03:14:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1024,
+      "amountMinor": 22000,
+      "title": "Breakfast at the campus canteen",
+      "category": "Food",
+      "occurredAt": "2026-11-22T09:27:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1025,
+      "amountMinor": 17000,
+      "title": "Dinner with the project group",
+      "category": "Food",
+      "occurredAt": "2026-11-22T11:44:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1026,
+      "amountMinor": 17000,
+      "title": "Groceries for two quick meals",
+      "category": "Food",
+      "occurredAt": "2026-11-24T03:35:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1027,
+      "amountMinor": 18500,
+      "title": "Used textbook for the next unit",
+      "category": "Study",
+      "occurredAt": "2026-11-24T11:26:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1028,
+      "amountMinor": 16000,
+      "title": "Club activity contribution",
+      "category": "Social",
+      "occurredAt": "2026-11-24T12:26:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1029,
+      "amountMinor": 12000,
+      "title": "Replacement calculator batteries",
+      "category": "Study",
+      "occurredAt": "2026-11-25T04:10:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1030,
+      "amountMinor": 9000,
+      "title": "Water and fruit between classes",
+      "category": "Other",
+      "occurredAt": "2026-11-25T09:10:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1031,
+      "amountMinor": 4500,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-11-25T12:54:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1032,
+      "amountMinor": 8000,
+      "title": "Affordable desk lamp",
+      "category": "Shopping",
+      "occurredAt": "2026-11-26T03:59:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1033,
+      "amountMinor": 16000,
+      "title": "Tea with classmates after lecture",
+      "category": "Social",
+      "occurredAt": "2026-11-26T11:06:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1034,
+      "amountMinor": 6000,
+      "title": "Campus shuttle top-up",
+      "category": "Transport",
+      "occurredAt": "2026-11-27T03:49:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1035,
+      "amountMinor": 9000,
+      "title": "Room cleaning supplies",
+      "category": "Other",
+      "occurredAt": "2026-11-27T10:05:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1036,
+      "amountMinor": 28000,
+      "title": "Reference book photocopies",
+      "category": "Study",
+      "occurredAt": "2026-11-27T14:23:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1037,
+      "amountMinor": 85000,
+      "title": "College fest entry pass",
+      "category": "Social",
+      "occurredAt": "2026-11-28T02:42:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1038,
+      "amountMinor": 7500,
+      "title": "Lab record and graph sheets",
+      "category": "Study",
+      "occurredAt": "2026-11-28T11:24:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1039,
+      "amountMinor": 17000,
+      "title": "Groceries for two quick meals",
+      "category": "Food",
+      "occurredAt": "2026-11-29T03:41:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1040,
+      "amountMinor": 3500,
+      "title": "Bus connection after a late lab",
+      "category": "Transport",
+      "occurredAt": "2026-11-29T10:40:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1041,
+      "amountMinor": 8000,
+      "title": "Affordable desk lamp",
+      "category": "Shopping",
+      "occurredAt": "2026-11-30T05:22:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1042,
+      "amountMinor": 62000,
+      "title": "College fest entry pass",
+      "category": "Social",
+      "occurredAt": "2026-11-30T11:27:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1043,
+      "amountMinor": 33000,
+      "title": "Refill for a water bottle",
+      "category": "Shopping",
+      "occurredAt": "2026-11-30T15:21:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1044,
+      "amountMinor": 14500,
+      "title": "Print shop binding charge",
+      "category": "Other",
+      "occurredAt": "2026-12-01T05:04:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1045,
+      "amountMinor": 62000,
+      "title": "College fest entry pass",
+      "category": "Social",
+      "occurredAt": "2026-12-01T11:18:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1046,
+      "amountMinor": 13500,
+      "title": "Groceries for two quick meals",
+      "category": "Food",
+      "occurredAt": "2026-12-02T03:52:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1047,
+      "amountMinor": 64000,
+      "title": "Lab record and graph sheets",
+      "category": "Study",
+      "occurredAt": "2026-12-02T10:10:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1048,
+      "amountMinor": 22000,
+      "title": "Dinner with the project group",
+      "category": "Food",
+      "occurredAt": "2026-12-03T03:22:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1049,
+      "amountMinor": 4000,
+      "title": "Printed lecture slides",
+      "category": "Study",
+      "occurredAt": "2026-12-03T07:34:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1050,
+      "amountMinor": 44000,
+      "title": "Small stationery refill",
+      "category": "Other",
+      "occurredAt": "2026-12-04T04:02:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1051,
+      "amountMinor": 11000,
+      "title": "Club activity contribution",
+      "category": "Social",
+      "occurredAt": "2026-12-04T08:38:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1052,
+      "amountMinor": 8500,
+      "title": "Shared auto after evening study",
+      "category": "Transport",
+      "occurredAt": "2026-12-04T12:02:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1053,
+      "amountMinor": 26000,
+      "title": "Print shop binding charge",
+      "category": "Other",
+      "occurredAt": "2026-12-05T04:21:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1054,
+      "amountMinor": 4500,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-12-05T10:40:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1055,
+      "amountMinor": 4000,
+      "title": "Replacement calculator batteries",
+      "category": "Study",
+      "occurredAt": "2026-12-05T14:12:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1056,
+      "amountMinor": 13500,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-12-06T04:27:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1057,
+      "amountMinor": 5500,
+      "title": "Room cleaning supplies",
+      "category": "Other",
+      "occurredAt": "2026-12-06T07:35:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1058,
+      "amountMinor": 13500,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-12-06T14:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1059,
+      "amountMinor": 6500,
+      "title": "Groceries for two quick meals",
+      "category": "Food",
+      "occurredAt": "2026-12-07T05:08:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1060,
+      "amountMinor": 18500,
+      "title": "Reference book photocopies",
+      "category": "Study",
+      "occurredAt": "2026-12-07T11:18:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1061,
+      "amountMinor": 18500,
+      "title": "Replacement calculator batteries",
+      "category": "Study",
+      "occurredAt": "2026-12-09T02:55:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1062,
+      "amountMinor": 8000,
+      "title": "Dinner with the project group",
+      "category": "Food",
+      "occurredAt": "2026-12-09T10:51:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1063,
+      "amountMinor": 4500,
+      "title": "Idli and coffee before class",
+      "category": "Food",
+      "occurredAt": "2026-12-09T14:43:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1064,
+      "amountMinor": 6000,
+      "title": "Metro ride back from class",
+      "category": "Transport",
+      "occurredAt": "2026-12-11T02:35:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1065,
+      "amountMinor": 11000,
+      "title": "Tea with classmates after lecture",
+      "category": "Social",
+      "occurredAt": "2026-12-11T08:57:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1066,
+      "amountMinor": 7000,
+      "title": "Shared dessert after study group",
+      "category": "Social",
+      "occurredAt": "2026-12-12T02:36:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1067,
+      "amountMinor": 28000,
+      "title": "Replacement calculator batteries",
+      "category": "Study",
+      "occurredAt": "2026-12-12T08:44:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1068,
+      "amountMinor": 16000,
+      "title": "Movie ticket with friends",
+      "category": "Social",
+      "occurredAt": "2026-12-13T04:03:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1069,
+      "amountMinor": 12000,
+      "title": "Metro ride back from class",
+      "category": "Transport",
+      "occurredAt": "2026-12-13T07:01:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1070,
+      "amountMinor": 24000,
+      "title": "Weekend lunch with the group",
+      "category": "Social",
+      "occurredAt": "2026-12-13T14:09:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1071,
+      "amountMinor": 44000,
+      "title": "Pharmacy essentials",
+      "category": "Other",
+      "occurredAt": "2026-12-14T05:16:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1072,
+      "amountMinor": 64000,
+      "title": "Printed lecture slides",
+      "category": "Study",
+      "occurredAt": "2026-12-14T07:41:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1073,
+      "amountMinor": 21000,
+      "title": "Refill for a water bottle",
+      "category": "Shopping",
+      "occurredAt": "2026-12-15T05:09:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1074,
+      "amountMinor": 3500,
+      "title": "Metro ride back from class",
+      "category": "Transport",
+      "occurredAt": "2026-12-15T10:20:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1075,
+      "amountMinor": 2500,
+      "title": "Bus fare to campus",
+      "category": "Transport",
+      "occurredAt": "2026-12-15T15:14:00.000Z",
+      "reflection": "Just wanted it",
+      "note": null
+    },
+    {
+      "id": 1076,
+      "amountMinor": 4500,
+      "title": "Breakfast at the campus canteen",
+      "category": "Food",
+      "occurredAt": "2026-12-16T02:50:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1077,
+      "amountMinor": 44000,
+      "title": "Small stationery refill",
+      "category": "Other",
+      "occurredAt": "2026-12-16T09:18:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    },
+    {
+      "id": 1078,
+      "amountMinor": 4500,
+      "title": "Shared auto after evening study",
+      "category": "Transport",
+      "occurredAt": "2026-12-16T13:56:00.000Z",
+      "reflection": "Spontaneous",
+      "note": null
+    }
+  ],
+  "incomes": [
+    {
+      "id": 2001,
+      "amountMinor": 450000,
+      "title": "Semester merit scholarship instalment",
+      "source": "Scholarship",
+      "occurredAt": "2026-11-13T04:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2002,
+      "amountMinor": 145000,
+      "title": "Tutoring payment for two sessions",
+      "source": "Part-time work",
+      "occurredAt": "2026-11-15T12:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2003,
+      "amountMinor": 120000,
+      "title": "One-off family allowance top-up",
+      "source": "Allowance",
+      "note": "Additional to the configured monthly allowance.",
+      "occurredAt": "2026-11-18T05:30:00.000Z"
+    },
+    {
+      "id": 2004,
+      "amountMinor": 215000,
+      "title": "Poster layout for the department club",
+      "source": "Freelance",
+      "occurredAt": "2026-11-22T09:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2005,
+      "amountMinor": 175000,
+      "title": "Tutoring payment for the week",
+      "source": "Part-time work",
+      "occurredAt": "2026-11-25T13:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2006,
+      "amountMinor": 68000,
+      "title": "Refund for a returned course reader",
+      "source": "Other",
+      "occurredAt": "2026-11-29T06:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2007,
+      "amountMinor": 250000,
+      "title": "Scholarship travel support",
+      "source": "Scholarship",
+      "occurredAt": "2026-12-03T03:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2008,
+      "amountMinor": 135000,
+      "title": "Infographic design for a student society",
+      "source": "Freelance",
+      "occurredAt": "2026-12-09T10:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2009,
+      "amountMinor": 165000,
+      "title": "Weekend tutoring payment",
+      "source": "Part-time work",
+      "occurredAt": "2026-12-15T11:30:00.000Z",
+      "note": null
+    }
+  ],
+  "goals": [
+    {
+      "id": 3001,
+      "name": "Emergency cushion",
+      "targetMinor": 500000,
+      "savedMinor": 160000,
+      "createdAt": "2026-11-12T03:30:00.000Z",
+      "deletedAt": null
+    },
+    {
+      "id": 3002,
+      "name": "Semester trip",
+      "targetMinor": 350000,
+      "savedMinor": 115000,
+      "createdAt": "2026-11-13T03:30:00.000Z",
+      "deletedAt": null
+    },
+    {
+      "id": 3003,
+      "name": "Noise-cancelling headphones",
+      "targetMinor": 450000,
+      "savedMinor": 70000,
+      "createdAt": "2026-11-15T03:30:00.000Z",
+      "deletedAt": null
+    }
+  ],
+  "budgets": {
+    "Food": 450000,
+    "Transport": 250000,
+    "Study": 300000,
+    "Social": 280000,
+    "Shopping": 260000,
+    "Other": 200000
+  },
+  "zeroSpendDays": [
+    "2026-11-19",
+    "2026-11-23",
+    "2026-12-08",
+    "2026-12-10"
+  ],
+  "goalTransactions": [
+    {
+      "id": 4001,
+      "goalId": 3001,
+      "kind": "deposit",
+      "amountMinor": 70000,
+      "occurredAt": "2026-11-14T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Emergency cushion",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4002,
+      "goalId": 3002,
+      "kind": "deposit",
+      "amountMinor": 80000,
+      "occurredAt": "2026-11-18T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Semester trip",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4003,
+      "goalId": 3003,
+      "kind": "deposit",
+      "amountMinor": 40000,
+      "occurredAt": "2026-11-21T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Noise-cancelling headphones",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4004,
+      "goalId": 3001,
+      "kind": "deposit",
+      "amountMinor": 50000,
+      "occurredAt": "2026-11-25T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Emergency cushion",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4005,
+      "goalId": 3002,
+      "kind": "deposit",
+      "amountMinor": 50000,
+      "occurredAt": "2026-11-29T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Semester trip",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4006,
+      "goalId": 3003,
+      "kind": "deposit",
+      "amountMinor": 30000,
+      "occurredAt": "2026-12-02T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Noise-cancelling headphones",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4007,
+      "goalId": 3001,
+      "kind": "withdrawal",
+      "amountMinor": 20000,
+      "note": "Used for an unexpected prescription.",
+      "occurredAt": "2026-12-05T12:30:00.000Z",
+      "goalNameSnapshot": "Emergency cushion",
+      "operationType": "Withdrawal"
+    },
+    {
+      "id": 4008,
+      "goalId": 3002,
+      "kind": "withdrawal",
+      "amountMinor": 15000,
+      "note": "Trip plan changed; returning part of the allocation.",
+      "occurredAt": "2026-12-10T12:30:00.000Z",
+      "goalNameSnapshot": "Semester trip",
+      "operationType": "Withdrawal"
+    },
+    {
+      "id": 4009,
+      "goalId": 3001,
+      "kind": "deposit",
+      "amountMinor": 60000,
+      "occurredAt": "2026-12-14T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Emergency cushion",
+      "operationType": "Added Savings"
+    }
+  ]
+}

@@ -1,14 +1,15 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useState } from 'react';
 import { Pressable, StyleSheet, TextInput, View } from 'react-native';
-import { ActionButton, AppText, Screen, Surface, ui, usePalette } from '@/components/app-ui';
+import { ActionButton, AppText, Screen, SpotlightTarget, Surface, ui, usePalette } from '@/components/app-ui';
 import { currencyDigits, formatMoney, reconcileGoalBalances, toMinorUnits } from '@/finance.mjs';
 import { useFinance } from '@/store';
+import { markTutorialAction } from '@/tutorial-state-machine.mjs';
 
 export default function EditGoalScreen() {
   const p = usePalette();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { preferences, goals, goalTransactions, updateGoal } = useFinance();
+  const { preferences, goals, goalTransactions, updateGoal, tutorialMode } = useFinance();
   const goal = goals.find((item) => item.id === Number(id));
   const goalBalances = reconcileGoalBalances(goals, goalTransactions);
   const [name, setName] = useState(goal?.name ?? '');
@@ -48,6 +49,7 @@ export default function EditGoalScreen() {
     setSaving(true);
     try {
       await updateGoal(goal.id, trimmed.slice(0, 50), target);
+      if (tutorialMode) markTutorialAction('edit-demo-goal');
       router.back();
     } catch {
       setError('Your goal could not be updated. Please try again.');
@@ -58,6 +60,7 @@ export default function EditGoalScreen() {
 
   return (
     <Screen
+      tutorialScrollRoute="/goal-edit"
       hasBottomNav={false}
       title="Edit Goal"
       action={
@@ -74,6 +77,7 @@ export default function EditGoalScreen() {
         </Pressable>
       }
     >
+      <SpotlightTarget targetId="goal-edit-name">
       <View style={{ gap: 8 }}>
         <AppText variant="captionMedium">What Are You Saving For?</AppText>
         <TextInput
@@ -81,6 +85,7 @@ export default function EditGoalScreen() {
           onChangeText={(v) => {
             setName(v);
             setError('');
+            if (tutorialMode && v.trim().length >= 2) markTutorialAction('change-demo-goal');
           }}
           placeholder="New laptop, winter trip, security buffer…"
           placeholderTextColor={p.textSecondary}
@@ -95,7 +100,9 @@ export default function EditGoalScreen() {
           ]}
         />
       </View>
+      </SpotlightTarget>
 
+      <SpotlightTarget targetId="goal-edit-target">
       <Surface style={{ gap: 12 }}>
         <AppText variant="captionMedium">Updated Target Amount ({preferences.currency})</AppText>
         <TextInput
@@ -103,6 +110,7 @@ export default function EditGoalScreen() {
           onChangeText={(value) => {
             setAmount(value.replace(/[^0-9.]/g, ''));
             setError('');
+            if (tutorialMode && Number(value) > 0) markTutorialAction('change-demo-goal');
           }}
           keyboardType="decimal-pad"
           placeholder="0"
@@ -114,6 +122,7 @@ export default function EditGoalScreen() {
           Current Progress: {formatMoney(savedMinor, preferences.currency)} already saved
         </AppText>
       </Surface>
+      </SpotlightTarget>
 
       {error ? (
         <AppText variant="body" color={p.warning}>
@@ -121,13 +130,15 @@ export default function EditGoalScreen() {
         </AppText>
       ) : null}
 
-      <ActionButton
-        label={saving ? 'Updating…' : 'Save changes'}
-        onPress={() => {
-          void submit();
-        }}
-        disabled={saving}
-      />
+      <SpotlightTarget targetId="goal-edit-submit">
+        <ActionButton
+          label={saving ? 'Updating…' : 'Save changes'}
+          onPress={() => {
+            void submit();
+          }}
+          disabled={saving}
+        />
+      </SpotlightTarget>
     </Screen>
   );
 }

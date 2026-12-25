@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -20,6 +20,7 @@ import {
   useAccentForeground,
   usePalette,
   SpotlightTarget,
+  useActiveTutorialStep,
 } from '@/components/app-ui';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CYCLE_BUDGET_TOP_UP_SOURCE, localDateKey, toMinorUnits, validateExpense } from '@/finance.mjs';
@@ -54,6 +55,20 @@ export default function AddExpenseScreen() {
   const [isZeroLog, setIsZeroLog] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  const tutorialStep = useActiveTutorialStep();
+
+  useEffect(() => {
+    if (
+      tutorialMode &&
+      tutorialStep.action === 'submit-demo-expense'
+    ) {
+      const frame = requestAnimationFrame(() => {
+        setAmount('125');
+        setTitle('Tutorial Expense');
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [tutorialMode, tutorialStep.action]);
 
   const submit = async () => {
     const numericAmount = Number(amount.replace(/,/g, ''));
@@ -108,6 +123,7 @@ export default function AddExpenseScreen() {
           spendDate.setDate(spendDate.getDate() - dateOffset);
         }
         await logZeroSpendDay(localDateKey(spendDate));
+        if (tutorialMode) markTutorialAction('log-demo-zero-spend');
         router.back();
       } catch {
         setError('Could not log your zero-spend day.');
@@ -296,10 +312,21 @@ export default function AddExpenseScreen() {
 
           {/* Zero-Spend Day Log (for streak) */}
           {entryMode === 'expense' ? (
+            <SpotlightTarget targetId="zero-spend-toggle" targetSelector='[aria-label="Zero-Spend Day"]' style={{ width: '100%' }}>
             <Pressable
+              accessibilityLabel="Zero-Spend Day"
               onPress={() => {
-                setIsZeroLog(!isZeroLog);
+                const nextZeroLog = !isZeroLog;
+                setIsZeroLog(nextZeroLog);
                 setError('');
+                if (tutorialMode && nextZeroLog) {
+                  const spendDate = new Date();
+                  if (dateOffset > 0) spendDate.setDate(spendDate.getDate() - dateOffset);
+                  void logZeroSpendDay(localDateKey(spendDate)).then(() => {
+                    markTutorialAction('log-demo-zero-spend');
+                    router.back();
+                  }).catch(() => setError('Could not log your demo zero-spend day.'));
+                }
               }}
               accessibilityRole="button"
               accessibilityState={{ selected: isZeroLog }}
@@ -323,6 +350,7 @@ export default function AddExpenseScreen() {
                 {isZeroLog ? <AppText variant="caption" color={onAccent} size={11}>✓</AppText> : null}
               </View>
             </Pressable>
+            </SpotlightTarget>
           ) : null}
 
           {!isZeroLog ? (

@@ -19,7 +19,10 @@ import {
   getBudgetModeState,
   nextCycleStart,
   toMinorUnits,
+  validateBackupPayload,
 } from "@/finance.mjs";
+import { saveBackupWithDirectoryPicker } from "@/backup-export.mjs";
+import { Directory } from "expo-file-system";
 import {
   getNotificationPermissionStatus,
   getExactAlarmPermissionStatus,
@@ -198,6 +201,7 @@ export default function ProfileScreen({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const tutorialStartingRef = useRef(false);
+  const backupExportInProgressRef = useRef(false);
 
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (state) => {
@@ -235,7 +239,11 @@ export default function ProfileScreen({
       );
       return;
     }
+    if (backupExportInProgressRef.current) return;
+    setError("");
+    setNotice("");
     try {
+      console.info("[backup-export] Generating database backup JSON.");
       const backup = generateBackupJSON(
         preferences,
         expenses,
@@ -245,18 +253,53 @@ export default function ProfileScreen({
         incomes,
         goalTransactions,
       );
-      await Share.share({
-        title: "PocketPal SQLite Backup",
-        message: backup,
-      });
+      if (!backup.trim()) {
+        throw new Error("The generated backup is empty.");
+      }
+      console.info(`[backup-export] Generated JSON (${backup.length} characters).`);
+      validateBackupPayload(JSON.parse(backup));
+
+      if (Platform.OS === "android") {
+        const result = await saveBackupWithDirectoryPicker(backup, {
+          pickDirectory: () => Directory.pickDirectoryAsync(),
+          inProgressRef: backupExportInProgressRef,
+        });
+        if (result.status === "cancelled") {
+          setNotice("Database backup export cancelled.");
+          return;
+        }
+        if (result.status === "busy") return;
+      } else {
+        backupExportInProgressRef.current = true;
+        try {
+          console.info("[backup-export] Sharing JSON through the platform share sheet.");
+          await Share.share({
+            title: "PocketPal SQLite Backup",
+            message: backup,
+          });
+        } finally {
+          backupExportInProgressRef.current = false;
+        }
+      }
+
       playPocketPalSound(
         "backup_complete",
         preferences.soundEffectsEnabled,
         preferences.soundVolume,
       );
-      setNotice("Database backup ready to save.");
-    } catch {
-      setError("Could not generate backup file.");
+      setNotice("Database backup saved successfully.");
+    } catch (exportError) {
+      console.error(
+        "[backup-export] Export failed in the Settings screen.",
+        exportError,
+        exportError instanceof Error ? exportError.stack : undefined,
+      );
+      const message = exportError instanceof Error
+        ? exportError.message
+        : String(exportError);
+      setError(`We can't save this file. ${message}`);
+    } finally {
+      backupExportInProgressRef.current = false;
     }
   };
 
@@ -293,7 +336,7 @@ export default function ProfileScreen({
     try {
       setError("");
       await startTutorial();
-      router.replace("/");
+      router.replace("/tutorial" as never);
     } catch (tutorialError) {
       setError(
         tutorialError instanceof Error
@@ -344,6 +387,7 @@ export default function ProfileScreen({
     try {
       const minor = toMinorUnits(parsed, preferences.currency) ?? 0;
       await saveBudget(category, minor);
+      if (tutorialMode) markTutorialAction("preview-category-budget");
       setError("");
       setNotice(`${category} budget updated.`);
     } catch {
@@ -366,6 +410,9 @@ export default function ProfileScreen({
   };
 
   const changeBudgetingMode = (mode: "monthly_cycle" | "no_cycle") => {
+    if (tutorialMode) {
+      markTutorialAction("preview-budget-mode");
+    }
     if (
       (mode === budgetModeState.activeMode &&
         budgetModeState.scheduledMode === null) ||
@@ -408,9 +455,9 @@ export default function ProfileScreen({
       );
       return;
     }
-    const resetDate = nextCycleStart(new Date(), preferences.cycleStartDay);
+    const effectiveDate = nextCycleStart(new Date(), preferences.cycleStartDay);
     const message =
-      "Monthly Cycle will resume immediately using your saved allowance and existing reset schedule. Existing spending, income, savings, and transaction history remain unchanged; current-cycle spending is not reset.";
+      `Monthly Cycle will begin on ${effectiveDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}. Until then, No Fixed Cycle remains active and your current balance continues to update. Existing spending, income, savings, and transaction history remain unchanged; the configured allowance starts on that reset date.`;
     const confirmSwitch = () => {
       setBudgetModeSaving(true);
       void savePreferences({
@@ -421,7 +468,7 @@ export default function ProfileScreen({
           setError("");
           if (!tutorialMode) void triggerHaptic("selection", preferences.hapticsEnabled);
           setNotice(
-            `Monthly Cycle resumed. Your current cycle resets on ${resetDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`,
+            `Monthly Cycle scheduled for ${effectiveDate.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}.`,
           );
           if (tutorialMode) markTutorialAction("preview-budget-mode");
         })
@@ -430,9 +477,9 @@ export default function ProfileScreen({
     };
     requestBudgetModeConfirmation({
       platform: Platform.OS,
-      title: "Switch To Monthly Cycle?",
+      title: "Schedule Monthly Cycle?",
       message,
-      confirmLabel: "Switch Mode",
+      confirmLabel: "Schedule",
       onConfirm: confirmSwitch,
       confirmInBrowser: (prompt) => window.confirm(prompt),
       showNativeAlert: (title, alertMessage, buttons) =>
@@ -458,6 +505,10 @@ export default function ProfileScreen({
     if (patch.soundEffectsEnabled === false) stopPocketPalSound();
     try {
       await savePreferences(patch);
+      if (tutorialMode) {
+        if (patch.visualStyle) markTutorialAction("preview-visual-style");
+        markTutorialAction("preview-appearance-feel");
+      }
       if (patch.soundEffectsEnabled === true) {
         playPocketPalSound("ui_select", true, preferences.soundVolume);
       }
@@ -473,6 +524,7 @@ export default function ProfileScreen({
   const changePacingMode = async (mode: "adaptive" | "fixed") => {
     try {
       await savePreferences({ pacingMode: mode });
+      if (tutorialMode) markTutorialAction("preview-pacing");
       if (!tutorialMode) void triggerHaptic("selection", preferences.hapticsEnabled);
       setError("");
       setNotice(`Pacing set to ${mode === "adaptive" ? "Adaptive" : "Fixed"}.`);
@@ -484,6 +536,7 @@ export default function ProfileScreen({
   const changeBudgetNotifications = async (enabled: boolean) => {
     if (tutorialMode) {
       await savePreferences({ budgetNotificationsEnabled: enabled });
+      markTutorialAction("preview-reminders");
       setNotice(
         "Tutorial preview: budget notification preference changed without Android permission.",
       );
@@ -512,6 +565,7 @@ export default function ProfileScreen({
 
   const changeInAppAlerts = async (enabled: boolean) => {
     await savePreferences({ inAppBudgetAlertsEnabled: enabled });
+    if (tutorialMode) markTutorialAction("preview-reminders");
     setNotice(
       enabled
         ? "In-app budget pop-ups enabled."
@@ -554,6 +608,7 @@ export default function ProfileScreen({
   const changeDailyReminder = async (enabled: boolean) => {
     if (tutorialMode) {
       await savePreferences({ dailyCheckInEnabled: enabled });
+      markTutorialAction("preview-reminders");
       setNotice("Tutorial preview: daily reminder changed without scheduling.");
       return;
     }
@@ -601,6 +656,7 @@ export default function ProfileScreen({
       dailyCheckInMinute: minute,
     });
     if (tutorialMode) {
+      markTutorialAction("preview-reminders");
       setNotice("Tutorial preview: reminder time changed without scheduling.");
       return;
     }
@@ -672,6 +728,7 @@ export default function ProfileScreen({
                 </Surface>
               </View>
 
+              <SpotlightTarget targetId="profile-category-budgets">
               <View style={{ gap: Spacing.twelve }}>
                 <SectionTitle title="Category Budgets" detail="Set optional guardrails for each spending category." />
                 <Surface style={{ gap: Spacing.sixteen }}>
@@ -686,6 +743,7 @@ export default function ProfileScreen({
                   ))}
                 </Surface>
               </View>
+              </SpotlightTarget>
 
               <SpotlightTarget targetId="profile-pacing">
                 <View style={{ gap: Spacing.twelve }}>
@@ -712,7 +770,7 @@ export default function ProfileScreen({
 
               <SpotlightTarget targetId="profile-budget-mode">
                 <View style={{ gap: Spacing.twelve }}>
-                  <SectionTitle title="Budgeting Cycle" detail={isMonthlyCycleScheduled ? "A scheduled Monthly Cycle can be resumed immediately." : "Choose how your available balance is calculated."} />
+                  <SectionTitle title="Budgeting Cycle" detail={isMonthlyCycleScheduled ? "Monthly Cycle is scheduled; No Fixed Cycle remains active until the reset date." : "Choose how your available balance is calculated."} />
                   <Surface style={{ gap: Spacing.twelve }}>
                     <View style={styles.budgetModeRow}>
                       {[{ id: "monthly_cycle" as const, label: "Monthly Cycle" }, { id: "no_cycle" as const, label: "No Fixed Cycle" }].map((option) => {
@@ -727,7 +785,7 @@ export default function ProfileScreen({
                     {isMonthlyCycleScheduled && budgetModeState.effectiveAt ? (
                       <Surface style={{ gap: Spacing.four, backgroundColor: p.accentSoft }}>
                         <AppText variant="bodyMedium" weight="700" color={p.accent}>Monthly Cycle Scheduled</AppText>
-                        <AppText variant="caption" color={p.textSecondary}>It will activate on {budgetModeState.effectiveAt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}. Select Monthly Cycle to resume now.</AppText>
+                        <AppText variant="caption" color={p.textSecondary}>It will activate on {budgetModeState.effectiveAt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}. Your current balance remains active until then.</AppText>
                       </Surface>
                     ) : null}
                   </Surface>
@@ -1050,7 +1108,13 @@ function LandingSettings({
           <View key={row[0].id} style={styles.categoryRow}>
             {row.map((item) => (
               <SpotlightTarget key={item.id} targetId={`settings-${item.id}`} style={styles.categoryCell}>
-                <Surface onPress={() => router.push(`/settings/${item.id}` as RelativePathString)} accessibilityLabel={item.title} style={styles.categoryCard}>
+                <Surface onPress={() => {
+                  if (item.id === "budget-spending-mode") markTutorialAction("open-budget-settings");
+                  if (item.id === "alerts") markTutorialAction("open-alerts-settings");
+                  if (item.id === "appearance") markTutorialAction("open-appearance-settings");
+                  if (item.id === "data") markTutorialAction("open-data-settings");
+                  router.push(`/settings/${item.id}` as RelativePathString);
+                }} accessibilityLabel={item.title} style={styles.categoryCard}>
                   <View style={[styles.categoryIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
                     <SymbolView name={item.icon} size={21} tintColor={p.accent} />
                   </View>
@@ -1065,7 +1129,7 @@ function LandingSettings({
       <SpotlightTarget targetId="profile-tutorial">
         <Surface
           onPress={() => { void openTutorial(); }}
-          accessibilityLabel="Tutorial. Play the Quick Tour"
+          accessibilityLabel="Tutorial. Play the Full Tutorial"
           style={styles.tutorialCard}
         >
           <View style={[styles.aboutIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
@@ -1073,12 +1137,15 @@ function LandingSettings({
           </View>
           <View style={{ flex: 1, gap: Spacing.four }}>
             <AppText variant="headline">Tutorial</AppText>
-            <AppText variant="caption" color={p.textSecondary}>Play the Quick Tour</AppText>
+            <AppText variant="caption" color={p.textSecondary}>Play the Full Tutorial</AppText>
           </View>
         </Surface>
       </SpotlightTarget>
       <SpotlightTarget targetId="profile-about">
-        <Surface onPress={() => router.push("/settings/about" as RelativePathString)} accessibilityLabel="About this app" style={styles.aboutCard}>
+        <Surface onPress={() => {
+          markTutorialAction("open-about-settings");
+          router.push("/settings/about" as RelativePathString);
+        }} accessibilityLabel="About this app" style={styles.aboutCard}>
           <View style={[styles.aboutIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}><SymbolView name={{ ios: "info.circle.fill", android: "info", web: "info" }} size={21} tintColor={p.accent} /></View>
           <AppText variant="headline" style={{ flex: 1 }}>About this app</AppText>
         </Surface>

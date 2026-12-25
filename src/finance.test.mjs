@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   allowanceProgress,
+  advanceMonthlyRollover,
   calculateDailyAverageMinor,
   elapsedCycleDays,
   budgetAlertSeverity,
@@ -9,6 +10,7 @@ import {
   applyGoalBalanceChange,
   buildActivityRecords,
   calculateBudgetSummary,
+  calculateRolloverForAvailableBalance,
   calculateNoCycleSummary,
   calculateDailyPace,
   calculateLoggingStreak,
@@ -512,6 +514,44 @@ test('budget-mode transitions preserve ledger balances and include all income an
   assert.equal(afterReverse.expenseMinor, 0);
   assert.equal(afterReverse.savingsAllocatedMinor, 0);
   assert.equal(afterReverse.savingsWithdrawnMinor, 0);
+});
+
+test('scheduled Monthly Cycle activation carries the available No Fixed Cycle balance once', () => {
+  const noCycleAvailableMinor = 50_000;
+  const allowanceMinor = 80_000;
+  const cycleTotals = { incomeMinor: 0, expenseMinor: 0, savingsActivityMinor: 0 };
+  const rolloverMinor = calculateRolloverForAvailableBalance({
+    availableMinor: noCycleAvailableMinor,
+    cycleTotals,
+    allowanceAlreadyIncluded: false,
+  });
+  assert.equal(rolloverMinor, noCycleAvailableMinor);
+
+  const activated = calculateBudgetSummary({
+    allowanceMinor,
+    rolloverMinor,
+    cycleStartDate: new Date('2027-01-01T00:00:00.000Z'),
+    cycleThroughDate: new Date('2027-01-01T12:00:00.000Z'),
+  });
+  assert.equal(activated.adjustedCycleBudgetMinor, 130_000);
+  assert.equal(activated.availableMinor, 130_000);
+
+  const reopened = calculateRolloverForAvailableBalance({
+    availableMinor: noCycleAvailableMinor,
+    cycleTotals,
+    allowanceAlreadyIncluded: false,
+  });
+  assert.equal(reopened, rolloverMinor, 'reprocessing activation produces the same carry');
+
+  const advanced = advanceMonthlyRollover({
+    rolloverMinor,
+    cycleStartDate: '2027-01-01',
+    targetCycleStartDate: new Date('2027-02-01T00:00:00.000Z'),
+    cycleStartDay: 1,
+    allowanceMinor,
+  });
+  assert.equal(advanced.rolloverMinor, 130_000);
+  assert.equal(advanced.cycleStartDate, '2027-02-01');
 });
 
 test('calculates allowance progress and remaining without exceeding bounds', () => {

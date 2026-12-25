@@ -40,7 +40,7 @@ export default function OnboardingScreen() {
   const p = usePalette();
   const onAccent = useAccentForeground();
   const visualStyle = useVisualStyle();
-  const { savePreferences } = useFinance();
+  const { savePreferences, startTutorial } = useFinance();
 
   const [name, setName] = useState('');
   const [amount, setAmount] = useState('');
@@ -78,7 +78,8 @@ export default function OnboardingScreen() {
         noCycleOpeningBalanceMinor: budgetingMode === 'no_cycle' ? minor : 0,
         onboarded: true,
       });
-      router.replace('/');
+      await startTutorial();
+      router.replace('/tutorial');
     } catch {
       setError('Your setup could not be saved. Please try again.');
       setSaving(false);

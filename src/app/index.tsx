@@ -252,9 +252,11 @@ export default function Dashboard() {
     <AppScaffold>
       <Screen
         tutorialScrollRoute="/"
+        tutorialHeaderTarget="dashboard-mode"
         eyebrow={isNoCycleView ? 'No Fixed Cycle' : 'Allowance Cycle'}
         title={preferences.name ? `Hello, ${preferences.name}!` : 'Hello!'}
         action={
+          <SpotlightTarget targetId="dashboard-budget-breakdown">
           <Pressable
             onPress={() => router.push('/profile')}
             accessibilityRole="button"
@@ -274,6 +276,7 @@ export default function Dashboard() {
               </AppText>
             </View>
           </Pressable>
+          </SpotlightTarget>
         }
       >
         {/* Main Balance Hero Card */}
@@ -477,7 +480,7 @@ export default function Dashboard() {
             <AppText variant="caption" color={p.textSecondary}>
               Your existing Monthly Cycle activates on{' '}
               {scheduledMonthlyDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}.
-              {' '}No Fixed Cycle remains active until then. Choose Monthly Cycle in settings to resume it now.
+              {' '}No Fixed Cycle remains active until then.
             </AppText>
           </Surface>
         ) : null}

@@ -5,9 +5,12 @@ import {
   addDemoIncome, updateDemoIncome, deleteDemoIncome,
   addDemoGoal, updateDemoGoal, addDemoGoalTransaction, deleteDemoGoal,
   createTutorialDemoState,
+  setDemoBudget,
+  setDemoZeroSpendDay,
+  removeDemoZeroSpendDay,
 } from './tutorial-demo.mjs';
 
-test('tutorial demo records support full isolated expense, income, and goal CRUD', () => {
+test('tutorial demo records support full isolated expense, income, goal, budget and zero-spend CRUD', () => {
   const state = createTutorialDemoState();
   const expense = addDemoExpense(state, { amountMinor: 1000, title: '', category: 'Food', occurredAt: '2026-11-29T00:00:00Z', reflection: null, note: null });
   assert.equal(state.expenses.length, 1);
@@ -30,8 +33,22 @@ test('tutorial demo records support full isolated expense, income, and goal CRUD
   assert.equal(state.goals[0].savedMinor, 2000);
   deleteDemoGoal(state, goal.id);
   assert.equal(state.goals.length, 0);
+  assert.equal(
+    state.goalTransactions.some(
+      (transaction) => transaction.kind === 'withdrawal' && transaction.amountMinor === 2000
+    ),
+    true
+  );
   assert.equal(state.expenses.length, 0);
   assert.equal(state.incomes.length, 0);
+
+  setDemoBudget(state, 'Food', 2500);
+  assert.equal(state.budgets.Food, 2500);
+  setDemoZeroSpendDay(state, '2026-11-29');
+  setDemoZeroSpendDay(state, '2026-11-29');
+  assert.deepEqual(state.zeroSpendDays, ['2026-11-29']);
+  removeDemoZeroSpendDay(state, '2026-11-29');
+  assert.deepEqual(state.zeroSpendDays, []);
 });
 
 test('demo cleanup leaves no temporary records', () => {
@@ -41,4 +58,6 @@ test('demo cleanup leaves no temporary records', () => {
   assert.equal(cleaned.expenses.length, 0);
   assert.equal(cleaned.goals.length, 0);
   assert.equal(cleaned.goalTransactions.length, 0);
+  assert.deepEqual(cleaned.budgets, {});
+  assert.deepEqual(cleaned.zeroSpendDays, []);
 });

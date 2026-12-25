@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router, usePathname } from 'expo-router';
 import Svg, { Path } from 'react-native-svg';
@@ -27,6 +27,7 @@ import {
   getTutorialTargetForRoute,
   isTutorialActionCompleted,
   isTutorialStepReady,
+  markTutorialAction,
   setActiveTutorialStep,
   subscribeActiveTutorialStep,
   subscribeTutorialActions,
@@ -56,7 +57,7 @@ export function TutorialSpotlightOverlay() {
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const pathname = usePathname();
-  const { finishTutorial } = useFinance();
+  const { finishTutorial, setTutorialStep } = useFinance();
   const rootRef = useRef<React.ComponentRef<typeof View>>(null);
   const pathnameRef = useRef(pathname);
   const [overlayFrame, setOverlayFrame] = useState<SpotlightRect | null>(null);
@@ -89,6 +90,11 @@ export function TutorialSpotlightOverlay() {
     if (route === pathnameRef.current) setStableRoute(route);
   }), []);
   useEffect(() => {
+    if (step.route !== pathname && step.expectedRoute !== pathname) return;
+    const frame = requestAnimationFrame(() => setStableRoute(pathname));
+    return () => cancelAnimationFrame(frame);
+  }, [pathname, step.expectedRoute, step.route]);
+  useEffect(() => {
     transitionLock.current = false;
   }, [stepIndex]);
   useEffect(() => subscribeTutorialActions(() => setActionRevision((value) => value + 1)), []);
@@ -118,8 +124,8 @@ export function TutorialSpotlightOverlay() {
     setTarget(null);
     setTargetMissing(false);
     try {
-      const visible = await ensureTutorialTargetVisible(pathname, currentTargetId);
-      const measured = visible ? await measureTutorialTarget(currentTargetId, pathname) : null;
+      await ensureTutorialTargetVisible(pathname, currentTargetId);
+      const measured = await measureTutorialTarget(currentTargetId, pathname);
       if (
         stepIndex !== getActiveTutorialStepIndex() ||
         getTutorialTargetForRoute(getTutorialStep(stepIndex), pathname) !== currentTargetId
@@ -168,6 +174,16 @@ export function TutorialSpotlightOverlay() {
     };
   }, [overlayFrame, step, stepIndex, targetId, pathname, stableRoute, syncTarget]);
 
+  useEffect(() => {
+    if (
+      targetMissing &&
+      step.action === 'delete-demo-goal' &&
+      pathname === '/goals'
+    ) {
+      markTutorialAction('delete-demo-goal');
+    }
+  }, [pathname, step.action, targetMissing]);
+
   const transitionTo = useCallback((nextIndex: number) => {
     if (transitionLock.current || finishing.current) return;
     const bounded = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, nextIndex));
@@ -175,17 +191,21 @@ export function TutorialSpotlightOverlay() {
     transitionLock.current = true;
     const next = getTutorialStep(bounded);
     setActiveTutorialStep(bounded);
+    void setTutorialStep(bounded + 1).catch((error: unknown) => {
+      console.error('Could not save PocketPal tutorial progress.', error);
+    });
     if (next.route !== pathname) {
       const modalRoutes = new Set(['/add', '/edit', '/income-edit', '/goal-create', '/goal-add', '/goal-withdraw']);
       if (modalRoutes.has(next.route)) router.push(next.route as never);
       else router.replace(next.route as never);
     }
-  }, [pathname, stepIndex]);
+  }, [pathname, setTutorialStep, stepIndex]);
 
   useEffect(() => {
-    if (stableRoute !== pathname) return;
+    if (!step.expectedRoute) return;
     const ready = isTutorialStepReady(step, step.action ? isTutorialActionCompleted(step.action) : false, pathname);
-    if (!step.expectedRoute || !ready || stepIndex >= TUTORIAL_STEPS.length - 1) return;
+    if (!ready || stepIndex >= TUTORIAL_STEPS.length - 1) return;
+    if (stableRoute !== pathname && step.expectedRoute !== pathname) return;
     transitionTo(stepIndex + 1);
   }, [actionRevision, pathname, stableRoute, step, stepIndex, transitionTo]);
 
@@ -301,7 +321,10 @@ export function TutorialSpotlightOverlay() {
       collapsable={false}
       pointerEvents="box-none"
       onLayout={measureOverlay}
-      style={StyleSheet.absoluteFill}
+      style={[
+        StyleSheet.absoluteFill,
+        Platform.OS === 'web' ? ({ position: 'fixed' } as ViewStyle) : null,
+      ]}
     >
       <Svg
         width={overlayWidth}
