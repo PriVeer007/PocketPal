@@ -8,6 +8,7 @@ import {
   ExternalLink,
   MessageSquare,
   ShieldCheck,
+  Star,
 } from 'lucide-react';
 import { CurvedGallery3D } from './components/CurvedGallery3D';
 import { IntroLoader, shouldShowIntro } from './components/IntroLoader';
@@ -25,12 +26,14 @@ import { ThreeDPaperHero } from './components/ThreeDPaperHero';
 import {
   CHANGELOG,
   FAQS,
-  GENUINE_REVIEWS,
+  FEEDBACK_ROW_1,
+  FEEDBACK_ROW_2,
   HIGHLIGHTS,
   INSTALL_STEPS,
   LINKS,
   TECH_STACK,
   LATEST_RELEASE_FEATURES,
+  type FeedbackEntry,
 } from './data/content';
 
 function HeroFallbackCard() {
@@ -100,7 +103,7 @@ export default function App() {
             >
               <div className="inline-flex items-center gap-2 rounded-full border border-border-subtle bg-surface px-3.5 py-1.5 text-xs font-semibold tracking-wide text-forest shadow-xs">
                 <span className="h-1.5 w-1.5 rounded-full bg-mint" aria-hidden="true" />
-                <span>Android {LINKS.version} · Glassmorphic UI, AMOLED Dark &amp; Reworked Insights</span>
+                <span>Android {LINKS.version} · Dual Tutorial System (6 &amp; 65 Steps)</span>
               </div>
 
               <h1 className="mt-6 text-balance text-4xl font-bold tracking-[-0.03em] text-ink sm:text-5xl lg:text-[3.5rem] lg:leading-[1.05]">
@@ -140,6 +143,17 @@ export default function App() {
                 >
                   <span>GitHub Source</span>
                   <ArrowUpRight className="h-4 w-4 text-ink-muted" aria-hidden="true" />
+                </a>
+                <a
+                  href={LINKS.feedbackForm}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Send Feedback"
+                  title="Send Feedback"
+                  className="inline-flex items-center gap-2 rounded-xl border border-border-subtle bg-surface px-4 py-3.5 text-sm font-semibold text-forest transition-colors hover:bg-mint-soft/70"
+                >
+                  <MessageSquare className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>Feedback</span>
                 </a>
               </div>
 
@@ -515,45 +529,116 @@ export default function App() {
           </div>
         </section>
 
-        {/* 8. Genuine Student Feedback (Spotlight Cards) */}
-        <section id="reviews" className="border-b border-border-subtle bg-surface py-16 sm:py-20">
+        {/* 8. Two-Row Infinite Continuous Scrolling Student Feedback */}
+        <section id="reviews" className="overflow-hidden border-b border-border-subtle bg-surface py-16 sm:py-20">
           <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
             <Reveal>
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                 <div>
                   <p className="text-xs font-bold tracking-[0.14em] text-forest uppercase">
-                    Early Feedback
+                    Student Feedback
                   </p>
                   <h2 className="mt-2 text-2xl font-bold tracking-tight text-ink sm:text-3xl">
-                    Notes from student testers
+                    Real responses from student testers
                   </h2>
+                  <p className="mt-2 text-sm text-ink-muted">
+                    Collected via our feedback form (Nov–Dec 2026). Hover any row to pause and read.
+                  </p>
                 </div>
                 <a
                   href={LINKS.feedbackForm}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-border-subtle bg-paper px-3.5 py-2 text-sm font-semibold text-ink transition-colors hover:bg-paper-elevated"
+                  className="inline-flex shrink-0 items-center gap-2 rounded-lg border border-border-subtle bg-paper px-3.5 py-2 text-sm font-semibold text-forest transition-colors hover:bg-mint-soft/60"
                 >
-                  <MessageSquare className="h-4 w-4 text-forest" aria-hidden="true" />
+                  <MessageSquare className="h-4 w-4" aria-hidden="true" />
                   <span>Send Feedback</span>
                 </a>
               </div>
             </Reveal>
+          </div>
 
-            <div className="mt-8 grid gap-6 md:grid-cols-3">
-              {GENUINE_REVIEWS.map((review, idx) => (
-                <Reveal key={review.id} delay={idx * 0.05} className="h-full">
-                  <SpotlightCard className="flex flex-col justify-between rounded-xl border border-border-subtle bg-paper p-6">
-                    <blockquote className="text-sm leading-relaxed text-ink">
-                      “{review.quote}”
-                    </blockquote>
-                    <div className="mt-5 border-t border-border-subtle pt-3">
-                      <p className="text-sm font-semibold text-ink">{review.author}</p>
-                      <p className="text-xs text-ink-muted">{review.context}</p>
+          <div className="feedback-marquee-mask mt-10 space-y-4">
+            {/* Row 1: scrolls left */}
+            <div className="feedback-marquee-row overflow-hidden py-1" aria-label="Student feedback row 1">
+              <div className="feedback-track feedback-track-left">
+                {[...FEEDBACK_ROW_1, ...FEEDBACK_ROW_1].map((entry: FeedbackEntry, idx: number) => (
+                  <article
+                    key={`${entry.id}-${idx}`}
+                    aria-hidden={idx >= FEEDBACK_ROW_1.length ? true : undefined}
+                    className="flex w-[290px] shrink-0 flex-col justify-between rounded-xl border border-border-subtle bg-paper p-5 sm:w-[320px]"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-md bg-mint-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-forest">
+                          {entry.feature}
+                        </span>
+                        {entry.rating !== null ? (
+                          <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-ink tabular-nums">
+                            <Star className="h-3.5 w-3.5 fill-ochre text-ochre" aria-hidden="true" />
+                            {entry.rating}/5
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[11px] text-ink-muted">{entry.overall}</span>
+                        )}
+                      </div>
+                      <blockquote className="mt-3 text-sm leading-relaxed text-ink">
+                        “{entry.quote}”
+                      </blockquote>
+                      {entry.suggestion && (
+                        <p className="mt-2 rounded-lg bg-surface px-2.5 py-1.5 text-[11px] text-ink-muted">
+                          <span className="font-semibold text-forest">Note:</span> {entry.suggestion}
+                        </p>
+                      )}
                     </div>
-                  </SpotlightCard>
-                </Reveal>
-              ))}
+                    <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-3 text-[11px] text-ink-muted">
+                      <span>{entry.overall}</span>
+                      <span className="font-mono">{entry.date}</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            </div>
+
+            {/* Row 2: scrolls right */}
+            <div className="feedback-marquee-row overflow-hidden py-1" aria-label="Student feedback row 2">
+              <div className="feedback-track feedback-track-right">
+                {[...FEEDBACK_ROW_2, ...FEEDBACK_ROW_2].map((entry: FeedbackEntry, idx: number) => (
+                  <article
+                    key={`${entry.id}-${idx}`}
+                    aria-hidden={idx >= FEEDBACK_ROW_2.length ? true : undefined}
+                    className="flex w-[290px] shrink-0 flex-col justify-between rounded-xl border border-border-subtle bg-paper p-5 sm:w-[320px]"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="rounded-md bg-mint-soft px-2 py-0.5 font-mono text-[10px] font-semibold text-forest">
+                          {entry.feature}
+                        </span>
+                        {entry.rating !== null ? (
+                          <span className="inline-flex items-center gap-1 font-mono text-xs font-semibold text-ink tabular-nums">
+                            <Star className="h-3.5 w-3.5 fill-ochre text-ochre" aria-hidden="true" />
+                            {entry.rating}/5
+                          </span>
+                        ) : (
+                          <span className="font-mono text-[11px] text-ink-muted">{entry.overall}</span>
+                        )}
+                      </div>
+                      <blockquote className="mt-3 text-sm leading-relaxed text-ink">
+                        “{entry.quote}”
+                      </blockquote>
+                      {entry.suggestion && (
+                        <p className="mt-2 rounded-lg bg-surface px-2.5 py-1.5 text-[11px] text-ink-muted">
+                          <span className="font-semibold text-forest">Note:</span> {entry.suggestion}
+                        </p>
+                      )}
+                    </div>
+                    <div className="mt-4 flex items-center justify-between border-t border-border-subtle pt-3 text-[11px] text-ink-muted">
+                      <span>{entry.overall}</span>
+                      <span className="font-mono">{entry.date}</span>
+                    </div>
+                  </article>
+                ))}
+              </div>
             </div>
           </div>
         </section>

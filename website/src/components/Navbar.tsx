@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { Download, Menu, X } from 'lucide-react';
+import { Download, Menu, MessageSquare, X } from 'lucide-react';
 import { LINKS, NAV_ITEMS } from '../data/content';
 
 export function Navbar() {
@@ -46,7 +46,18 @@ export function Navbar() {
           ))}
         </nav>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
+          <a
+            href={LINKS.feedbackForm}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Send feedback"
+            title="Send feedback"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border-subtle bg-surface text-forest transition-colors hover:bg-mint-soft/70"
+          >
+            <MessageSquare className="h-4 w-4" aria-hidden="true" />
+          </a>
+
           <a
             href={LINKS.apkDownload}
             className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-forest px-2.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#143b31] sm:gap-2 sm:px-3.5 sm:text-sm"
@@ -97,6 +108,18 @@ export function Navbar() {
               </li>
             ))}
             <li className="mt-1 border-t border-border-subtle pt-2">
+              <a
+                href={LINKS.feedbackForm}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium text-forest hover:bg-mint-soft/60"
+              >
+                <MessageSquare className="h-4 w-4" aria-hidden="true" />
+                <span>Send Feedback</span>
+              </a>
+            </li>
+            <li>
               <a
                 href={LINKS.repo}
                 target="_blank"

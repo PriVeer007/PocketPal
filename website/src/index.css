@@ -143,3 +143,55 @@
   background: rgba(27, 77, 65, 0.25);
   border-radius: 9999px;
 }
+
+/* Infinite two-row continuous feedback marquee */
+@keyframes marquee-left {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes marquee-right {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.feedback-marquee-mask {
+  mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+  -webkit-mask-image: linear-gradient(to right, transparent, black 6%, black 94%, transparent);
+}
+
+.feedback-track {
+  display: flex;
+  width: max-content;
+  gap: 1rem;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .feedback-track-left {
+    animation: marquee-left 58s linear infinite;
+  }
+
+  .feedback-track-right {
+    animation: marquee-right 64s linear infinite;
+  }
+
+  .feedback-marquee-row:hover .feedback-track,
+  .feedback-marquee-row:focus-within .feedback-track {
+    animation-play-state: paused;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feedback-marquee-row {
+    overflow-x: auto;
+  }
+}
