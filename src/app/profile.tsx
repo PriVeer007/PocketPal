@@ -173,7 +173,6 @@ export default function ProfileScreen({
     savePreferences,
     saveBudget,
     resetAllData,
-    startTutorial,
     tutorialMode,
   } = useFinance();
 
@@ -200,7 +199,6 @@ export default function ProfileScreen({
 
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const tutorialStartingRef = useRef(false);
   const backupExportInProgressRef = useRef(false);
 
   useEffect(() => {
@@ -330,22 +328,8 @@ export default function ProfileScreen({
     );
   };
 
-  const openTutorial = async () => {
-    if (tutorialStartingRef.current) return;
-    tutorialStartingRef.current = true;
-    try {
-      setError("");
-      await startTutorial();
-      router.replace("/tutorial" as never);
-    } catch (tutorialError) {
-      setError(
-        tutorialError instanceof Error
-          ? `Could not start the tutorial. ${tutorialError.message}`
-          : "Could not start the tutorial.",
-      );
-    } finally {
-      tutorialStartingRef.current = false;
-    }
+  const openTutorial = () => {
+    router.push("/tutorial-selection" as never);
   };
 
   const saveAllowance = async () => {
@@ -1053,7 +1037,7 @@ function LandingSettings({
   name: string;
   setName: (value: string) => void;
   saveName: () => Promise<void>;
-  openTutorial: () => Promise<void>;
+  openTutorial: () => void;
   preferences: ReturnType<typeof useFinance>["preferences"];
   p: ReturnType<typeof usePalette>;
   notice: string;
@@ -1129,7 +1113,7 @@ function LandingSettings({
       <SpotlightTarget targetId="profile-tutorial">
         <Surface
           onPress={() => { void openTutorial(); }}
-          accessibilityLabel="Tutorial. Play the Full Tutorial"
+          accessibilityLabel="Tutorial. Choose a tutorial"
           style={styles.tutorialCard}
         >
           <View style={[styles.aboutIcon, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
@@ -1137,7 +1121,7 @@ function LandingSettings({
           </View>
           <View style={{ flex: 1, gap: Spacing.four }}>
             <AppText variant="headline">Tutorial</AppText>
-            <AppText variant="caption" color={p.textSecondary}>Play the Full Tutorial</AppText>
+            <AppText variant="caption" color={p.textSecondary}>Choose a tutorial</AppText>
           </View>
         </Surface>
       </SpotlightTarget>

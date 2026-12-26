@@ -66,14 +66,37 @@ export const TUTORIAL_STEPS = [
   { id:'completion', route:'/tutorial', target:null, type:'informational', title:'Tutorial complete', instruction:'Finish to discard every demo record and restore your original PocketPal settings, data and preferences.' },
 ];
 
+export const QUICK_TUTORIAL_STEPS = [
+  { id:'balance', route:'/', target:'dashboard-balance', type:'informational', title:'Your balance', instruction:'This is the money you can currently use. It already accounts for spending and savings reserved for goals.' },
+  { id:'track-money', route:'/', target:'dashboard-add', type:'informational', title:'Track money', instruction:'Use the + button to record an expense or income. Enter only what you have actually spent or received.' },
+  { id:'category', route:'/add', target:'add-expense-toggle', type:'informational', title:'Choose a category', instruction:'Categories make everyday spending easier to understand. Choose the expense type that fits before saving.' },
+  { id:'activity', route:'/activity', target:'activity-filter', type:'informational', title:'Review activity', instruction:'Activity is your transaction history. Income, expenses, allocations, and withdrawals remain visually distinct.' },
+  { id:'savings-goals', route:'/goals', target:'goals-create', type:'informational', title:'Save towards a goal', instruction:'Goals reserve money for something you are planning. Available balance only changes after a successful allocation or withdrawal.' },
+  { id:'insights', route:'/insights', target:'insights-tabs', type:'informational', title:'Understand insights', instruction:'Insights turn your real records into useful patterns. Check the time range before drawing conclusions.' },
+];
+
+let activeSequence = 'full';
+
+export function getTutorialSteps(sequence = activeSequence) {
+  return sequence === 'quick' ? QUICK_TUTORIAL_STEPS : TUTORIAL_STEPS;
+}
+
+export function getTutorialSequence() {
+  return activeSequence;
+}
+
+export function setTutorialSequence(sequence) {
+  activeSequence = sequence === 'quick' ? 'quick' : 'full';
+}
+
 export function clampStepIndex(index) {
   const parsed = Number(index);
   if (!Number.isFinite(parsed)) return 0;
-  return Math.min(TUTORIAL_STEPS.length - 1, Math.max(0, Math.trunc(parsed)));
+  return Math.min(getTutorialSteps().length - 1, Math.max(0, Math.trunc(parsed)));
 }
 
 export function getTutorialStep(index) {
-  return TUTORIAL_STEPS[clampStepIndex(index)];
+  return getTutorialSteps()[clampStepIndex(index)];
 }
 
 let activeStepIndex = 0;

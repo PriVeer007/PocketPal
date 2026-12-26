@@ -18,7 +18,13 @@ import {
 import { parseRestoreBackupJSON, validateRestoreBackupData } from '@/restore-backup.mjs';
 import { detectBudgetAlertTransition } from '@/budget-alerts.mjs';
 import { getNotificationPermissionStatus, reconcileDailyCheckInNotification, scheduleBudgetThresholdNotification } from '@/notifications';
-import { clearTutorialActions, setActiveTutorialStep, TUTORIAL_STEPS } from '@/tutorial-state-machine.mjs';
+import {
+  clearTutorialActions,
+  setActiveTutorialStep,
+  setTutorialSequence,
+  TUTORIAL_STEPS,
+  type TutorialSequence,
+} from '@/tutorial-state-machine.mjs';
 import {
   addDemoExpense,
   addDemoGoal,
@@ -941,7 +947,7 @@ type Store = {
   zeroSpendDays: string[];
   tutorialMode: boolean;
   savePreferences: (p: Partial<Preferences>) => Promise<void>;
-  startTutorial: (resume?: boolean) => Promise<void>;
+  startTutorial: (sequence?: TutorialSequence, resume?: boolean) => Promise<void>;
   setTutorialStep: (step: number) => Promise<void>;
   finishTutorial: (status: Extract<TutorialStatus, 'completed' | 'skipped'>) => Promise<void>;
   addExpense: (e: ExpenseInput) => Promise<void>;
@@ -1121,7 +1127,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           dailyCheckInMinute: Math.min(59, Math.max(0, Number(pref.daily_check_in_minute ?? 0))),
           monthlyRolloverMinor: pref.monthly_rollover_minor,
           monthlyRolloverCycleStart: pref.monthly_rollover_cycle_start,
-          tutorialVersion: pref.tutorial_version === 2 ? 2 : 1,
+          tutorialVersion: pref.tutorial_version === 3 ? 3 : pref.tutorial_version === 2 ? 2 : 1,
           soundEffectsEnabled: pref.sound_effects_enabled !== 0,
           soundVolume: Math.min(1, Math.max(0, Number(pref.sound_volume ?? 0.6))),
           hapticsEnabled: pref.haptics_enabled !== 0,
@@ -2175,13 +2181,16 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
     await resetBudgetAlertBaseline();
   }, [db, refresh, resetBudgetAlertBaseline, tutorialMode]);
 
-  const startTutorial = useCallback(async (resume = false) => {
+  const startTutorial = useCallback(async (sequence: TutorialSequence = 'full', resume = false) => {
     if (tutorialMode) return;
+    setTutorialSequence(sequence);
     clearTutorialActions();
-    const tutorialStep = resume ? clampTutorialStep(preferences.tutorialStep) : 1;
+    const tutorialStep = resume ? clampTutorialStep(preferences.tutorialStep, sequence) : 1;
+    const tutorialVersion = sequence === 'quick' ? 3 : 2;
     await db.runAsync(
-      "UPDATE preferences SET tutorial_status='in_progress', tutorial_step=?, tutorial_version=2 WHERE id=1",
-      tutorialStep
+      "UPDATE preferences SET tutorial_status='in_progress', tutorial_step=?, tutorial_version=? WHERE id=1",
+      tutorialStep,
+      tutorialVersion
     );
     setActiveTutorialStep(tutorialStep - 1);
     tutorialDemoRef.current = createTutorialDemoState();
@@ -2213,7 +2222,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       monthlyRolloverCycleStart: null,
       tutorialStatus: 'in_progress',
       tutorialStep,
-      tutorialVersion: 2,
+      tutorialVersion,
     }));
   }, [budgets, db, expenses, incomes, goals, goalRecords, goalTransactions, preferences, tutorialMode, zeroSpendDays]);
 
@@ -2237,7 +2246,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   const finishTutorial = useCallback(async (status: Extract<TutorialStatus, 'completed' | 'skipped'>) => {
     clearTutorialActions();
     await db.runAsync(
-      'UPDATE preferences SET tutorial_status=? WHERE id=1',
+      "UPDATE preferences SET tutorial_status=?, tutorial_version=2 WHERE id=1",
       status
     );
     setPreferences((current) => ({
@@ -2259,6 +2268,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
     }
     tutorialOriginalPreferencesRef.current = null;
     tutorialDemoRef.current = createTutorialDemoState();
+    setTutorialSequence('full');
     setTutorialMode(false);
   }, [db]);
 

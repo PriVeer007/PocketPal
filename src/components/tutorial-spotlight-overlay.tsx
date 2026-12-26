@@ -21,9 +21,9 @@ import {
   type SpotlightRect,
 } from '@/tutorial-spotlight.mjs';
 import {
-  TUTORIAL_STEPS,
   getActiveTutorialStepIndex,
   getTutorialStep,
+  getTutorialSteps,
   getTutorialTargetForRoute,
   isTutorialActionCompleted,
   isTutorialStepReady,
@@ -72,6 +72,7 @@ export function TutorialSpotlightOverlay() {
   const finishing = useRef(false);
   const targetReady = useRef(false);
   const targetSyncing = useRef<string | null>(null);
+  const tutorialSteps = getTutorialSteps();
   const step = getTutorialStep(stepIndex);
   const targetId = getTutorialTargetForRoute(step, pathname);
   const routeStable = stableRoute === pathname;
@@ -186,7 +187,7 @@ export function TutorialSpotlightOverlay() {
 
   const transitionTo = useCallback((nextIndex: number) => {
     if (transitionLock.current || finishing.current) return;
-    const bounded = Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, nextIndex));
+    const bounded = Math.max(0, Math.min(tutorialSteps.length - 1, nextIndex));
     if (bounded === stepIndex) return;
     transitionLock.current = true;
     const next = getTutorialStep(bounded);
@@ -199,15 +200,15 @@ export function TutorialSpotlightOverlay() {
       if (modalRoutes.has(next.route)) router.push(next.route as never);
       else router.replace(next.route as never);
     }
-  }, [pathname, setTutorialStep, stepIndex]);
+  }, [pathname, setTutorialStep, stepIndex, tutorialSteps.length]);
 
   useEffect(() => {
     if (!step.expectedRoute) return;
     const ready = isTutorialStepReady(step, step.action ? isTutorialActionCompleted(step.action) : false, pathname);
-    if (!ready || stepIndex >= TUTORIAL_STEPS.length - 1) return;
+    if (!ready || stepIndex >= tutorialSteps.length - 1) return;
     if (stableRoute !== pathname && step.expectedRoute !== pathname) return;
     transitionTo(stepIndex + 1);
-  }, [actionRevision, pathname, stableRoute, step, stepIndex, transitionTo]);
+  }, [actionRevision, pathname, stableRoute, step, stepIndex, transitionTo, tutorialSteps.length]);
 
   const finish = useCallback((status: 'completed' | 'skipped') => {
     if (finishing.current) return;
@@ -297,7 +298,7 @@ export function TutorialSpotlightOverlay() {
 
   const continueTour = () => {
     if (!canContinue) return;
-    if (stepIndex >= TUTORIAL_STEPS.length - 1) {
+    if (stepIndex >= tutorialSteps.length - 1) {
       finish('completed');
       return;
     }
@@ -395,7 +396,7 @@ export function TutorialSpotlightOverlay() {
           />
         ) : null}
         <View style={styles.progressHeader}>
-          <AppText variant="caption" color={p.accent}>{stepIndex + 1} / {TUTORIAL_STEPS.length}</AppText>
+          <AppText variant="caption" color={p.accent}>{stepIndex + 1} / {tutorialSteps.length}</AppText>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Skip Tutorial"
@@ -405,7 +406,7 @@ export function TutorialSpotlightOverlay() {
             <AppText variant="captionMedium" color={p.textSecondary}>Skip Tour</AppText>
           </Pressable>
         </View>
-        <ProgressBar value={(stepIndex + 1) / TUTORIAL_STEPS.length} height={5} />
+        <ProgressBar value={(stepIndex + 1) / tutorialSteps.length} height={5} />
         <ScrollView
           bounces={false}
           showsVerticalScrollIndicator={false}
@@ -435,7 +436,7 @@ export function TutorialSpotlightOverlay() {
           </View>
           <View style={{ flex: 1 }}>
             <ActionButton
-              label={stepIndex === TUTORIAL_STEPS.length - 1 ? 'Finish Tutorial' : step.expectedRoute ? 'Opening…' : step.type === 'informational' ? 'Next' : 'Continue'}
+              label={stepIndex === tutorialSteps.length - 1 ? 'Finish Tutorial' : step.expectedRoute ? 'Opening…' : step.type === 'informational' ? 'Next' : 'Continue'}
               onPress={continueTour}
               disabled={!canContinue}
             />
