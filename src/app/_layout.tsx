@@ -12,7 +12,7 @@ import { BudgetAlertModal } from '@/components/budget-alert-modal';
 import { configureNotificationChannels, handleNotificationNavigation, reconcileDailyCheckInNotification } from '@/notifications';
 import { localDateKey } from '@/finance.mjs';
 import { shouldAutoLaunchTutorial } from '@/tutorial-state.mjs';
-import { getActiveTutorialStepIndex, TUTORIAL_STEPS } from '@/tutorial-state-machine.mjs';
+import { getActiveTutorialStepIndex, getTutorialSteps } from '@/tutorial-state-machine.mjs';
 import { TutorialSpotlightOverlay } from '@/components/tutorial-spotlight-overlay';
 import { notifyTutorialRouteStable, refreshTutorialTargets } from '@/tutorial-spotlight.mjs';
 import { playPocketPalSound } from '@/fx/sound-manager';
@@ -31,6 +31,7 @@ const budgetAlertUnsuitableRoutes = new Set([
   'goal-withdraw',
   'restore',
   'tutorial',
+  'tutorial-selection',
 ]);
 
 Notifications.setNotificationHandler({
@@ -155,8 +156,9 @@ function RootNavigator() {
 
     autoTutorialLaunchHandled.current = true;
     void (async () => {
-      await startTutorial(true);
-      router.replace(TUTORIAL_STEPS[getActiveTutorialStepIndex()].route as never);
+      const sequence = preferences.tutorialVersion === 3 ? 'quick' : 'full';
+      await startTutorial(sequence, true);
+      router.replace(getTutorialSteps(sequence)[getActiveTutorialStepIndex()].route as never);
     })().catch((tutorialError: unknown) => {
       autoTutorialLaunchHandled.current = false;
       console.error('Could not launch the PocketPal tutorial.', tutorialError);
@@ -177,6 +179,7 @@ function RootNavigator() {
       'goal-withdraw',
       'restore',
       'tutorial',
+      'tutorial-selection',
     ]);
     if (unsuitable.has(currentRoute ?? '')) return;
     void markBudgetAlertPresented(budgetAlert.eventId).catch((markError) => {
@@ -300,6 +303,7 @@ function RootNavigator() {
         <Stack.Screen name="goals" listeners={refreshTutorialTargetsAfterTransition('/goals')} />
         <Stack.Screen name="profile" listeners={refreshTutorialTargetsAfterTransition('/profile')} />
         <Stack.Screen name="settings/[category]" listeners={refreshTutorialTargetsAfterTransition('/settings/[category]')} />
+        <Stack.Screen name="tutorial-selection" />
         <Stack.Screen name="tutorial" listeners={refreshTutorialTargetsAfterTransition('/tutorial')} />
         <Stack.Screen name="onboarding" options={{ gestureEnabled: false }} />
         <Stack.Screen

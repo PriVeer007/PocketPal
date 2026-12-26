@@ -9,7 +9,12 @@ export type TutorialStep = {
   title: string;
   instruction: string;
 };
+export type TutorialSequence = 'quick' | 'full';
 export const TUTORIAL_STEPS: TutorialStep[];
+export const QUICK_TUTORIAL_STEPS: TutorialStep[];
+export function getTutorialSteps(sequence?: TutorialSequence): TutorialStep[];
+export function getTutorialSequence(): TutorialSequence;
+export function setTutorialSequence(sequence: TutorialSequence): void;
 export function clampStepIndex(index: number): number;
 export function getTutorialStep(index: number): TutorialStep;
 export function setActiveTutorialStep(index: number): void;

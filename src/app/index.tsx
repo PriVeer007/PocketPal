@@ -491,8 +491,8 @@ export default function Dashboard() {
           <SpotlightTarget targetId="dashboard-room" style={styles.metricCard}>
           <Surface
             style={styles.metricCard}
-            onPress={() => router.push('/profile')}
-            accessibilityLabel="Adjust Daily Pacing In Profile"
+            onPress={() => router.push('/settings/budget-spending-mode')}
+            accessibilityLabel="Open Daily Budget Pacing Settings"
           >
             <AppText variant="caption" color={p.textSecondary}>
               {isNoCycleView

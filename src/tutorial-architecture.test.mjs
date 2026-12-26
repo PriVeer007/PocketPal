@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  QUICK_TUTORIAL_STEPS,
   TUTORIAL_STEPS,
   getActiveTutorialStepIndex,
   getTutorialStep,
+  getTutorialSteps,
   getTutorialTargetForRoute,
   isTutorialStepReady,
+  setTutorialSequence,
   setActiveTutorialStep,
 } from './tutorial-state-machine.mjs';
 import {
@@ -100,17 +103,50 @@ test('tutorial route remounts preserve the current step and interrupted sessions
   const onboarding = readFileSync('src/app/onboarding.tsx', 'utf8');
 
   assert.match(store, /setActiveTutorialStep\(tutorialStep - 1\)/);
-  assert.match(layout, /await startTutorial\(true\)/);
-  assert.match(layout, /TUTORIAL_STEPS\[getActiveTutorialStepIndex\(\)\]/);
+  assert.match(layout, /await startTutorial\(sequence, true\)/);
+  assert.match(layout, /preferences\.tutorialVersion === 3 \? 'quick' : 'full'/);
   assert.match(store, /next\.monthlyEffectiveAt =\s*nextCycleStart/);
   assert.match(store, /patch\.budgetingMode === 'no_cycle'/);
   assert.match(layout, /if \(!ready \|\| tutorialMode\) return;/);
   assert.match(layout, /if \(!ready \|\| tutorialMode \|\| !budgetAlert/);
-  assert.match(profile, /Play the Full Tutorial/);
+  assert.match(profile, /Choose a tutorial/);
   assert.match(profile, /void openTutorial\(\)/);
-  assert.match(onboarding, /await startTutorial\(\)/);
-  assert.match(onboarding, /router\.replace\('\/tutorial'\)/);
+  assert.match(profile, /tutorial-selection/);
+  assert.doesNotMatch(onboarding, /startTutorial|\/tutorial/);
   assert.doesNotMatch(profile, /Support|lifepreserver/);
+});
+
+test('tutorial chooser launches the restored six-step tour and existing full tour', () => {
+  assert.equal(QUICK_TUTORIAL_STEPS.length, 6);
+  assert.equal(TUTORIAL_STEPS.length, 65);
+  assert.deepEqual(QUICK_TUTORIAL_STEPS.map((step) => step.id), [
+    'balance',
+    'track-money',
+    'category',
+    'activity',
+    'savings-goals',
+    'insights',
+  ]);
+  const chooser = readFileSync('src/app/tutorial-selection.tsx', 'utf8');
+  assert.match(chooser, /Quick and Brief/);
+  assert.match(chooser, /In-depth and Complete Walkthrough/);
+  assert.match(chooser, /startTutorial\(sequence\)/);
+  assert.match(chooser, /getTutorialSteps\(sequence\)\[0\]\.route/);
+  assert.match(chooser, /router\.back\(\)/);
+  assert.match(chooser, /RECOMMENDED/);
+
+  setTutorialSequence('quick');
+  assert.equal(getTutorialSteps().length, 6);
+  assert.equal(getTutorialStep(5).id, 'insights');
+  setTutorialSequence('full');
+  assert.equal(getTutorialSteps().length, 65);
+});
+
+test('Adaptive Room opens the daily pacing controls directly', () => {
+  const dashboard = readFileSync('src/app/index.tsx', 'utf8');
+  assert.match(dashboard, /onPress=\{\(\) => router\.push\('\/settings\/budget-spending-mode'\)\}/);
+  assert.match(dashboard, /accessibilityLabel="Open Daily Budget Pacing Settings"/);
+  assert.doesNotMatch(dashboard, /accessibilityLabel="Adjust Daily Pacing In Profile"/);
 });
 
 test('the complete tutorial contains interactive and informational feature coverage', () => {
