@@ -645,7 +645,7 @@ export default function App() {
             <div>
               <p className="text-sm font-semibold text-[#eef3ee]">PocketPal</p>
               <p className="text-xs">
-                Frontend by Raj Tivari · Backend by Prithvi Veeresh
+                Brought to you by Prithvi Veeresh and Raj Tivari
               </p>
             </div>
           </div>
