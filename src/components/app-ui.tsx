@@ -946,11 +946,11 @@ export function CategoryMark({ category, size = 36 }: { category: string; size?:
 }
 
 const tabs = [
-  { path: '/', label: 'Today', icon: { ios: 'house.fill', android: 'home', web: 'home' } },
+  { path: '/', label: 'Home', icon: { ios: 'house.fill', android: 'home', web: 'home' } },
   { path: '/activity', label: 'Activity', icon: { ios: 'list.bullet', android: 'receipt_long', web: 'receipt_long' } },
   { path: '/insights', label: 'Insights', icon: { ios: 'chart.bar.fill', android: 'bar_chart', web: 'bar_chart' } },
   { path: '/goals', label: 'Goals', icon: { ios: 'target', android: 'track_changes', web: 'track_changes' } },
-  { path: '/profile', label: 'You', icon: { ios: 'person.crop.circle', android: 'account_circle', web: 'account_circle' } },
+  { path: '/profile', label: 'Settings', icon: { ios: 'person.crop.circle', android: 'account_circle', web: 'account_circle' } },
 ] as const;
 
 export function BottomNav() {

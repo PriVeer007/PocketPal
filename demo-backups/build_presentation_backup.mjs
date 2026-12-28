@@ -6,6 +6,7 @@ import {
   calculateCycleLedgerTotals,
   calculateBudgetSummary,
   generateBackupJSON,
+  reconcileGoalBalances,
   validateBackupPayload,
 } from '../src/finance.mjs';
 import { parseRestoreBackupJSON } from '../src/restore-backup.mjs';
@@ -30,7 +31,8 @@ function seededRandom(seed) {
 }
 
 const START_DATE = '2026-11-12';
-const END_DATE = '2026-12-16';
+const BASE_END_DATE = '2026-12-16';
+const END_DATE = '2027-01-02';
 const dates = [];
 for (
   let date = new Date(`${START_DATE}T00:00:00.000Z`);
@@ -39,11 +41,12 @@ for (
 ) {
   dates.push(date.toISOString().slice(0, 10));
 }
+const baseDates = dates.filter((date) => date <= BASE_END_DATE);
 
 const random = seededRandom(202611);
-const weekdays = dates.filter((date) => {
+const weekdays = baseDates.filter((date) => {
   const day = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-  return day !== 0 && day !== 6 && date !== START_DATE && date !== END_DATE;
+  return day !== 0 && day !== 6 && date !== START_DATE && date !== BASE_END_DATE;
 });
 for (let index = weekdays.length - 1; index > 0; index -= 1) {
   const swapIndex = Math.floor(random() * (index + 1));
@@ -53,13 +56,13 @@ const zeroSpendDays = weekdays.slice(0, 4).sort();
 const zeroSpendSet = new Set(zeroSpendDays);
 
 function activeDate(preferredDate) {
-  const startIndex = dates.indexOf(preferredDate);
+  const startIndex = baseDates.indexOf(preferredDate);
   if (startIndex < 0) throw new RangeError(`Income date ${preferredDate} is outside the data range.`);
-  for (let index = startIndex; index < dates.length; index += 1) {
-    if (!zeroSpendSet.has(dates[index])) return dates[index];
+  for (let index = startIndex; index < baseDates.length; index += 1) {
+    if (!zeroSpendSet.has(baseDates[index])) return baseDates[index];
   }
   for (let index = startIndex - 1; index >= 0; index -= 1) {
-    if (!zeroSpendSet.has(dates[index])) return dates[index];
+    if (!zeroSpendSet.has(baseDates[index])) return baseDates[index];
   }
   throw new Error('No active date is available for an income transaction.');
 }
@@ -119,7 +122,7 @@ function pickCategory(isWeekend, excludedCategory) {
 
 const expenses = [];
 let expenseId = 1001;
-for (const date of dates) {
+for (const date of baseDates) {
   if (zeroSpendSet.has(date)) continue;
   const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
   const isWeekend = weekday === 0 || weekday === 6;
@@ -183,10 +186,104 @@ const goalTransactions = [
   operationType: transaction.kind === 'deposit' ? 'Added Savings' : 'Withdrawal',
 })).sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
 
+const extensionDates = dates.filter((date) => date > BASE_END_DATE);
+const extensionExpenses = [];
+let nextExpenseId = Math.max(...expenses.map(({ id }) => id)) + 1;
+const weekdayPurchases = [
+  ['Food', 'Breakfast before class', 6500],
+  ['Transport', 'Bus fare to campus', 3500],
+  ['Study', 'Course notes and printing', 12500],
+  ['Food', 'Lunch near the library', 11000],
+  ['Other', 'Mobile data top-up', 9000],
+  ['Social', 'Tea after the study group', 7500],
+];
+const weekendPurchases = [
+  ['Food', 'Weekend lunch with classmates', 24000],
+  ['Social', 'Club activity contribution', 18000],
+  ['Shopping', 'Laundry and room supplies', 22000],
+  ['Food', 'Dinner with friends', 19500],
+  ['Transport', 'Shared ride across town', 8500],
+  ['Other', 'Snacks for a movie night', 14000],
+];
+for (const [dateIndex, date] of extensionDates.entries()) {
+  const weekday = new Date(`${date}T00:00:00.000Z`).getUTCDay();
+  const purchases = weekday === 0 || weekday === 6 ? weekendPurchases : weekdayPurchases;
+  for (let index = 0; index < 2; index += 1) {
+    const [category, title, amountMinor] = purchases[(dateIndex * 2 + index) % purchases.length];
+    extensionExpenses.push({
+      id: nextExpenseId++,
+      amountMinor,
+      title,
+      category,
+      occurredAt: iso(date, index === 0 ? 9 : 17, 15 + index * 10),
+      reflection: index === 0 ? 'Planned' : 'Needed',
+      note: null,
+    });
+  }
+}
+expenses.push(...extensionExpenses);
+expenses.sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+
+const extensionIncomes = [
+  { id: 2010, amountMinor: minor(850), title: 'Tutoring payment before the break', source: 'Part-time work', occurredAt: iso('2026-12-21', 16), note: null },
+  { id: 2011, amountMinor: minor(420), title: 'Campus poster-printing help', source: 'Campus print shop', occurredAt: iso('2026-12-29', 15), note: 'Small one-off shift; custom income source.' },
+  { id: 2012, amountMinor: minor(1000), title: 'New-year family allowance top-up', source: 'Allowance', occurredAt: iso('2027-01-02', 11), note: 'Additional to the configured monthly allowance.' },
+];
+incomes.push(...extensionIncomes);
+incomes.sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+
+goalTransactions.push(
+  {
+    id: 4010,
+    goalId: 3001,
+    kind: 'deposit',
+    amountMinor: minor(250),
+    occurredAt: iso('2026-12-21', 20),
+    note: null,
+    goalNameSnapshot: 'Emergency cushion',
+    operationType: 'Added Savings',
+  },
+  {
+    id: 4011,
+    goalId: 3002,
+    kind: 'withdrawal',
+    amountMinor: minor(150),
+    occurredAt: iso('2026-12-28', 18),
+    note: 'Adjusted the semester trip plan.',
+    goalNameSnapshot: 'Semester trip',
+    operationType: 'Withdrawal',
+  },
+  {
+    id: 4012,
+    goalId: 3002,
+    kind: 'deposit',
+    amountMinor: minor(200),
+    occurredAt: iso('2027-01-02', 20),
+    note: null,
+    goalNameSnapshot: 'Semester trip',
+    operationType: 'Added Savings',
+  },
+);
+goalTransactions.sort((left, right) => left.occurredAt.localeCompare(right.occurredAt));
+const reconciledGoalBalances = reconcileGoalBalances(goals, goalTransactions);
+for (const goal of goals) {
+  goal.savedMinor = reconciledGoalBalances[goal.id];
+}
+
 const rolloverState = advanceMonthlyRollover({
   rolloverMinor: 0,
   cycleStartDate: '2026-11-01',
   targetCycleStartDate: '2026-12-01',
+  cycleStartDay: 1,
+  allowanceMinor: minor(18000),
+  expenses,
+  incomes,
+  goalTransactions,
+});
+const januaryRolloverState = advanceMonthlyRollover({
+  rolloverMinor: rolloverState.rolloverMinor,
+  cycleStartDate: rolloverState.cycleStartDate,
+  targetCycleStartDate: '2027-01-01',
   cycleStartDay: 1,
   allowanceMinor: minor(18000),
   expenses,
@@ -205,8 +302,8 @@ const preferences = {
   noCycleIncomesThroughId: 0,
   noCycleGoalTransactionsThroughId: 0,
   monthlyEffectiveAt: null,
-  monthlyRolloverMinor: rolloverState.rolloverMinor,
-  monthlyRolloverCycleStart: rolloverState.cycleStartDate,
+  monthlyRolloverMinor: januaryRolloverState.rolloverMinor,
+  monthlyRolloverCycleStart: januaryRolloverState.cycleStartDate,
   themeMode: 'system',
   pacingMode: 'adaptive',
   onboarded: true,
@@ -224,6 +321,7 @@ const preferences = {
   animationMode: 'full',
   celebrationsEnabled: true,
   visualStyle: 'original',
+  profilePicture: { mode: 'builtin', avatarId: 'fern' },
 };
 const budgets = {
   Food: minor(4500),
@@ -275,14 +373,14 @@ validateBackupPayload(validated.data);
 
 const totals = calculateCycleLedgerTotals({
   cycleStartDate: `${START_DATE}T00:00:00.000Z`,
-  cycleEndDate: '2026-12-17T00:00:00.000Z',
+  cycleEndDate: '2027-01-03T00:00:00.000Z',
   expenses,
   incomes,
   goalTransactions,
 });
 const currentCycleTotals = calculateCycleLedgerTotals({
-  cycleStartDate: '2026-12-01T00:00:00.000Z',
-  cycleEndDate: '2026-12-17T00:00:00.000Z',
+  cycleStartDate: '2027-01-01T00:00:00.000Z',
+  cycleEndDate: '2027-01-03T00:00:00.000Z',
   expenses,
   incomes,
   goalTransactions,
@@ -291,8 +389,8 @@ const budgetSummary = calculateBudgetSummary({
   allowanceMinor: preferences.allowanceMinor,
   rolloverMinor: preferences.monthlyRolloverMinor,
   incomes,
-  cycleStartDate: '2026-12-01T00:00:00.000Z',
-  cycleThroughDate: '2026-12-16T23:59:59.999Z',
+  cycleStartDate: '2027-01-01T00:00:00.000Z',
+  cycleThroughDate: '2027-01-02T23:59:59.999Z',
   expenseMinor: currentCycleTotals.expenseMinor,
   savingsActivityMinor: currentCycleTotals.savingsActivityMinor,
 });
@@ -301,7 +399,9 @@ if (budgetSummary.availableMinor <= 0) {
 }
 
 const outputPath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'presentation-demo-backup.json');
-fs.writeFileSync(outputPath, `${JSON.stringify(backup, null, 2)}\n`);
+const backupJSON = `${JSON.stringify(backup, null, 2)}\n`;
+fs.writeFileSync(outputPath, backupJSON);
+fs.writeFileSync(path.join(path.dirname(outputPath), 'DEMO.json'), backupJSON);
 console.log(JSON.stringify({
   file: outputPath,
   dateRange: [START_DATE, END_DATE],
@@ -314,6 +414,6 @@ console.log(JSON.stringify({
   totalExpensesMinor: totals.expenseMinor,
   totalIncomeMinor: totals.incomeMinor,
   netSavingsMinor: totals.savingsActivityMinor,
-  decemberRolloverMinor: preferences.monthlyRolloverMinor,
+  januaryRolloverMinor: preferences.monthlyRolloverMinor,
   availableBalanceMinor: budgetSummary.availableMinor,
 }, null, 2));

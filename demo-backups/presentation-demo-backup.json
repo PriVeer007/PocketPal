@@ -2,7 +2,7 @@
   "app": "PocketPal",
   "version": 2,
   "schemaVersion": 2,
-  "exportedAt": "2026-12-16T12:09:52.325Z",
+  "exportedAt": "2026-12-28T11:51:43.039Z",
   "preferences": {
     "name": "Ishaan",
     "currency": "INR",
@@ -14,8 +14,8 @@
     "noCycleIncomesThroughId": 0,
     "noCycleGoalTransactionsThroughId": 0,
     "monthlyEffectiveAt": null,
-    "monthlyRolloverMinor": 1819000,
-    "monthlyRolloverCycleStart": "2026-12-01",
+    "monthlyRolloverMinor": 3234500,
+    "monthlyRolloverCycleStart": "2027-01-01",
     "themeMode": "system",
     "pacingMode": "adaptive",
     "onboarded": true,
@@ -32,7 +32,11 @@
     "hapticsEnabled": true,
     "animationMode": "full",
     "celebrationsEnabled": true,
-    "visualStyle": "original"
+    "visualStyle": "original",
+    "profilePicture": {
+      "mode": "builtin",
+      "avatarId": "fern"
+    }
   },
   "expenses": [
     {
@@ -736,6 +740,312 @@
       "occurredAt": "2026-12-16T13:56:00.000Z",
       "reflection": "Spontaneous",
       "note": null
+    },
+    {
+      "id": 1079,
+      "amountMinor": 6500,
+      "title": "Breakfast before class",
+      "category": "Food",
+      "occurredAt": "2026-12-17T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1080,
+      "amountMinor": 3500,
+      "title": "Bus fare to campus",
+      "category": "Transport",
+      "occurredAt": "2026-12-17T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1081,
+      "amountMinor": 12500,
+      "title": "Course notes and printing",
+      "category": "Study",
+      "occurredAt": "2026-12-18T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1082,
+      "amountMinor": 11000,
+      "title": "Lunch near the library",
+      "category": "Food",
+      "occurredAt": "2026-12-18T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1083,
+      "amountMinor": 8500,
+      "title": "Shared ride across town",
+      "category": "Transport",
+      "occurredAt": "2026-12-19T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1084,
+      "amountMinor": 14000,
+      "title": "Snacks for a movie night",
+      "category": "Other",
+      "occurredAt": "2026-12-19T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1085,
+      "amountMinor": 24000,
+      "title": "Weekend lunch with classmates",
+      "category": "Food",
+      "occurredAt": "2026-12-20T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1086,
+      "amountMinor": 18000,
+      "title": "Club activity contribution",
+      "category": "Social",
+      "occurredAt": "2026-12-20T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1087,
+      "amountMinor": 12500,
+      "title": "Course notes and printing",
+      "category": "Study",
+      "occurredAt": "2026-12-21T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1088,
+      "amountMinor": 11000,
+      "title": "Lunch near the library",
+      "category": "Food",
+      "occurredAt": "2026-12-21T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1089,
+      "amountMinor": 9000,
+      "title": "Mobile data top-up",
+      "category": "Other",
+      "occurredAt": "2026-12-22T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1090,
+      "amountMinor": 7500,
+      "title": "Tea after the study group",
+      "category": "Social",
+      "occurredAt": "2026-12-22T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1091,
+      "amountMinor": 6500,
+      "title": "Breakfast before class",
+      "category": "Food",
+      "occurredAt": "2026-12-23T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1092,
+      "amountMinor": 3500,
+      "title": "Bus fare to campus",
+      "category": "Transport",
+      "occurredAt": "2026-12-23T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1093,
+      "amountMinor": 12500,
+      "title": "Course notes and printing",
+      "category": "Study",
+      "occurredAt": "2026-12-24T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1094,
+      "amountMinor": 11000,
+      "title": "Lunch near the library",
+      "category": "Food",
+      "occurredAt": "2026-12-24T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1095,
+      "amountMinor": 9000,
+      "title": "Mobile data top-up",
+      "category": "Other",
+      "occurredAt": "2026-12-25T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1096,
+      "amountMinor": 7500,
+      "title": "Tea after the study group",
+      "category": "Social",
+      "occurredAt": "2026-12-25T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1097,
+      "amountMinor": 24000,
+      "title": "Weekend lunch with classmates",
+      "category": "Food",
+      "occurredAt": "2026-12-26T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1098,
+      "amountMinor": 18000,
+      "title": "Club activity contribution",
+      "category": "Social",
+      "occurredAt": "2026-12-26T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1099,
+      "amountMinor": 22000,
+      "title": "Laundry and room supplies",
+      "category": "Shopping",
+      "occurredAt": "2026-12-27T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1100,
+      "amountMinor": 19500,
+      "title": "Dinner with friends",
+      "category": "Food",
+      "occurredAt": "2026-12-27T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1101,
+      "amountMinor": 9000,
+      "title": "Mobile data top-up",
+      "category": "Other",
+      "occurredAt": "2026-12-28T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1102,
+      "amountMinor": 7500,
+      "title": "Tea after the study group",
+      "category": "Social",
+      "occurredAt": "2026-12-28T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1103,
+      "amountMinor": 6500,
+      "title": "Breakfast before class",
+      "category": "Food",
+      "occurredAt": "2026-12-29T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1104,
+      "amountMinor": 3500,
+      "title": "Bus fare to campus",
+      "category": "Transport",
+      "occurredAt": "2026-12-29T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1105,
+      "amountMinor": 12500,
+      "title": "Course notes and printing",
+      "category": "Study",
+      "occurredAt": "2026-12-30T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1106,
+      "amountMinor": 11000,
+      "title": "Lunch near the library",
+      "category": "Food",
+      "occurredAt": "2026-12-30T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1107,
+      "amountMinor": 9000,
+      "title": "Mobile data top-up",
+      "category": "Other",
+      "occurredAt": "2026-12-31T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1108,
+      "amountMinor": 7500,
+      "title": "Tea after the study group",
+      "category": "Social",
+      "occurredAt": "2026-12-31T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1109,
+      "amountMinor": 6500,
+      "title": "Breakfast before class",
+      "category": "Food",
+      "occurredAt": "2027-01-01T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1110,
+      "amountMinor": 3500,
+      "title": "Bus fare to campus",
+      "category": "Transport",
+      "occurredAt": "2027-01-01T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
+    },
+    {
+      "id": 1111,
+      "amountMinor": 22000,
+      "title": "Laundry and room supplies",
+      "category": "Shopping",
+      "occurredAt": "2027-01-02T03:45:00.000Z",
+      "reflection": "Planned",
+      "note": null
+    },
+    {
+      "id": 1112,
+      "amountMinor": 19500,
+      "title": "Dinner with friends",
+      "category": "Food",
+      "occurredAt": "2027-01-02T11:55:00.000Z",
+      "reflection": "Needed",
+      "note": null
     }
   ],
   "incomes": [
@@ -810,6 +1120,30 @@
       "source": "Part-time work",
       "occurredAt": "2026-12-15T11:30:00.000Z",
       "note": null
+    },
+    {
+      "id": 2010,
+      "amountMinor": 85000,
+      "title": "Tutoring payment before the break",
+      "source": "Part-time work",
+      "occurredAt": "2026-12-21T10:30:00.000Z",
+      "note": null
+    },
+    {
+      "id": 2011,
+      "amountMinor": 42000,
+      "title": "Campus poster-printing help",
+      "source": "Campus print shop",
+      "occurredAt": "2026-12-29T09:30:00.000Z",
+      "note": "Small one-off shift; custom income source."
+    },
+    {
+      "id": 2012,
+      "amountMinor": 100000,
+      "title": "New-year family allowance top-up",
+      "source": "Allowance",
+      "occurredAt": "2027-01-02T05:30:00.000Z",
+      "note": "Additional to the configured monthly allowance."
     }
   ],
   "goals": [
@@ -817,7 +1151,7 @@
       "id": 3001,
       "name": "Emergency cushion",
       "targetMinor": 500000,
-      "savedMinor": 160000,
+      "savedMinor": 185000,
       "createdAt": "2026-11-12T03:30:00.000Z",
       "deletedAt": null
     },
@@ -825,7 +1159,7 @@
       "id": 3002,
       "name": "Semester trip",
       "targetMinor": 350000,
-      "savedMinor": 115000,
+      "savedMinor": 120000,
       "createdAt": "2026-11-13T03:30:00.000Z",
       "deletedAt": null
     },
@@ -941,6 +1275,36 @@
       "occurredAt": "2026-12-14T14:30:00.000Z",
       "note": null,
       "goalNameSnapshot": "Emergency cushion",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4010,
+      "goalId": 3001,
+      "kind": "deposit",
+      "amountMinor": 25000,
+      "occurredAt": "2026-12-21T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Emergency cushion",
+      "operationType": "Added Savings"
+    },
+    {
+      "id": 4011,
+      "goalId": 3002,
+      "kind": "withdrawal",
+      "amountMinor": 15000,
+      "occurredAt": "2026-12-28T12:30:00.000Z",
+      "note": "Adjusted the semester trip plan.",
+      "goalNameSnapshot": "Semester trip",
+      "operationType": "Withdrawal"
+    },
+    {
+      "id": 4012,
+      "goalId": 3002,
+      "kind": "deposit",
+      "amountMinor": 20000,
+      "occurredAt": "2027-01-02T14:30:00.000Z",
+      "note": null,
+      "goalNameSnapshot": "Semester trip",
       "operationType": "Added Savings"
     }
   ]

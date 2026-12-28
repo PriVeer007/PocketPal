@@ -1420,9 +1420,13 @@ export function generateBackupJSON(
   budgets,
   zeroSpendDays = [],
   incomes = [],
-  goalTransactions = []
+  goalTransactions = [],
+  { includeLocalProfilePhotoUri = false } = {}
 ) {
   const backupPreferences = { ...preferences };
+  if (preferences.profilePicture?.mode === 'custom' && !includeLocalProfilePhotoUri) {
+    backupPreferences.profilePicture = { mode: 'default' };
+  }
   const normalizedExpenses = expenses.map((expense) => ({
     ...expense,
     title: normalizeTransactionDescription(expense.title, 'Unspecified Expense'),
@@ -1483,8 +1487,27 @@ export function validateBackupPayload(data) {
     throw new Error('Invalid PocketPal backup file.');
   }
   const { preferences } = data;
+  const profilePicture = preferences.profilePicture;
+  const supportedAvatarIds = ['fern', 'sunny', 'river', 'berry', 'peach', 'midnight'];
   const preferenceStringFields = ['name', 'currency'];
   if (
+    (profilePicture !== undefined &&
+      (!profilePicture ||
+        typeof profilePicture !== 'object' ||
+        Array.isArray(profilePicture) ||
+        (profilePicture.mode !== 'default' &&
+          profilePicture.mode !== 'builtin' &&
+          profilePicture.mode !== 'custom') ||
+        (profilePicture.mode === 'builtin' &&
+          (!supportedAvatarIds.includes(profilePicture.avatarId) ||
+            profilePicture.photoUri !== undefined)) ||
+        (profilePicture.mode === 'default' &&
+          (profilePicture.avatarId !== undefined || profilePicture.photoUri !== undefined)) ||
+        (profilePicture.mode === 'custom' &&
+          (typeof profilePicture.photoUri !== 'string' ||
+            profilePicture.photoUri.length === 0 ||
+            profilePicture.photoUri.length > 2048 ||
+            profilePicture.avatarId !== undefined)))) ||
     preferenceStringFields.some((key) => preferences[key] !== undefined && typeof preferences[key] !== 'string') ||
     (preferences.currency !== undefined &&
       !['INR', 'USD', 'EUR', 'GBP', 'CAD', 'AUD'].includes(preferences.currency)) ||

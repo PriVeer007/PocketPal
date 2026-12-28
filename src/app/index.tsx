@@ -42,6 +42,7 @@ import { useFinance } from '@/store';
 import { Spacing } from '@/constants/theme';
 import { MoneyBurst, Motion, MotionEntrance, TactileHeroGlow } from '@/components/motion';
 import { triggerHaptic } from '@/fx/haptics-manager';
+import { ProfileAvatar } from '@/components/profile-avatar';
 
 function formatSignedMoney(minor: number, currency: string) {
   return minor < 0
@@ -262,18 +263,11 @@ export default function Dashboard() {
             accessibilityRole="button"
             accessibilityLabel="Open Settings And Profile"
           >
-            <View
-              style={[
-                styles.avatar,
-                {
-                  backgroundColor: p.accentSoft,
-                  borderColor: p.border,
-                },
-              ]}
-            >
-              <AppText variant="headline" color={p.accent}>
-                {(preferences.name ? preferences.name.slice(0, 1) : 'P').toUpperCase()}
-              </AppText>
+            <View style={[styles.avatar, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
+              <ProfileAvatar
+                selection={preferences.profilePicture}
+                size={40}
+              />
             </View>
           </Pressable>
           </SpotlightTarget>
@@ -555,7 +549,7 @@ export default function Dashboard() {
               title="Category Budgets"
               detail="Limits to keep spending in perspective"
               actionLabel="Adjust"
-              onPress={() => router.push('/profile')}
+              onPress={() => router.push('/settings/budget-spending-mode')}
             />
           </SpotlightTarget>
           {hasBudget ? (
@@ -606,7 +600,7 @@ export default function Dashboard() {
                 Choose a category like Food or Social to set a boundary that leaves room to live.
               </AppText>
               <Pressable
-                onPress={() => router.push('/profile')}
+                onPress={() => router.push('/settings/budget-spending-mode')}
                 accessibilityRole="button"
                 accessibilityLabel="Set Category Budgets"
                 hitSlop={8}

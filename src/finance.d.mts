@@ -270,7 +270,8 @@ export function generateBackupJSON(
   budgets: unknown,
   zeroSpendDays?: unknown,
   incomes?: unknown,
-  goalTransactions?: unknown
+  goalTransactions?: unknown,
+  options?: { includeLocalProfilePhotoUri?: boolean }
 ): string;
 export function validateBackupPayload(data: unknown): { version: number; expenseCount: number; incomeCount: number; goalCount: number; goalTransactionCount: number; zeroSpendCount: number };
 export function validateExpense(entry: { amount: number; title: string; category: string; currency: string }): Partial<Record<'amount' | 'title' | 'category' | 'currency', string>>;
