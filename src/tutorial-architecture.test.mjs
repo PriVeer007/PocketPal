@@ -149,6 +149,22 @@ test('Adaptive Room opens the daily pacing controls directly', () => {
   assert.doesNotMatch(dashboard, /accessibilityLabel="Adjust Daily Pacing In Profile"/);
 });
 
+test('the full walkthrough Step 8 spotlights Budget Breakdown, not the profile avatar', () => {
+  const dashboard = readFileSync('src/app/index.tsx', 'utf8');
+  const step = TUTORIAL_STEPS.find((item) => item.id === 'dashboard-breakdown');
+  const targetRegistration = dashboard.match(
+    /<SpotlightTarget targetId="dashboard-budget-breakdown">([\s\S]*?)<\/SpotlightTarget>/
+  );
+
+  assert.equal(TUTORIAL_STEPS.length, 65);
+  assert.equal(step?.target, 'dashboard-budget-breakdown');
+  assert.equal(QUICK_TUTORIAL_STEPS.length, 6);
+  assert.ok(targetRegistration, 'Step 8 target must be registered on the dashboard');
+  assert.match(targetRegistration[1], /styles\.budgetBreakdownCard/);
+  assert.doesNotMatch(dashboard, /<SpotlightTarget targetId="dashboard-budget-breakdown">[\s\S]{0,300}router\.push\('\/profile'\)/);
+  assert.match(dashboard, /getTutorialStep\(tutorialStepIndex\)\.id === 'dashboard-breakdown'/);
+});
+
 test('the complete tutorial contains interactive and informational feature coverage', () => {
   assert.ok(TUTORIAL_STEPS.length >= 50 && TUTORIAL_STEPS.length <= 65);
   assert.ok(TUTORIAL_STEPS.filter((step) => step.type === 'interactive').length >= 40);

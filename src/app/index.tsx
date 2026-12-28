@@ -43,6 +43,11 @@ import { Spacing } from '@/constants/theme';
 import { MoneyBurst, Motion, MotionEntrance, TactileHeroGlow } from '@/components/motion';
 import { triggerHaptic } from '@/fx/haptics-manager';
 import { ProfileAvatar } from '@/components/profile-avatar';
+import {
+  getActiveTutorialStepIndex,
+  getTutorialStep,
+  subscribeActiveTutorialStep,
+} from '@/tutorial-state-machine.mjs';
 
 function formatSignedMoney(minor: number, currency: string) {
   return minor < 0
@@ -113,10 +118,12 @@ const CATEGORIES_FOR_DASHBOARD = ['Food', 'Transport', 'Study', 'Social', 'Shopp
 export default function Dashboard() {
   const p = usePalette();
   const { preferences, expenses, incomes, goalRecords, goalTransactions, budgets, zeroSpendDays, tutorialMode } = useFinance();
+  const [tutorialStepIndex, setTutorialStepIndex] = useState(getActiveTutorialStepIndex());
   const [now, setNow] = useState(() => new Date());
   const [budgetBreakdownExpanded, setBudgetBreakdownExpanded] = useState(false);
   const [moneyEffect, setMoneyEffect] = useState<'incoming' | 'outgoing' | null>(null);
   const previousRemainingRef = useRef<number | null>(null);
+  useEffect(() => subscribeActiveTutorialStep(setTutorialStepIndex), []);
   useEffect(() => {
     const nextDay = new Date();
     nextDay.setHours(24, 0, 0, 0);
@@ -221,6 +228,9 @@ export default function Dashboard() {
   );
 
   const displayDailyRoom = isNoCycleView ? null : budgetSummary.dailyRoomMinor;
+  const showBudgetBreakdown =
+    !isNoCycleView &&
+    (!tutorialMode || getTutorialStep(tutorialStepIndex).id === 'dashboard-breakdown');
 
   const dailyPace = calculateDailyAverageMinor(spent, isNoCycleView ? 30 : daysElapsed);
 
@@ -257,7 +267,6 @@ export default function Dashboard() {
         eyebrow={isNoCycleView ? 'No Fixed Cycle' : 'Allowance Cycle'}
         title={preferences.name ? `Hello, ${preferences.name}!` : 'Hello!'}
         action={
-          <SpotlightTarget targetId="dashboard-budget-breakdown">
           <Pressable
             onPress={() => router.push('/profile')}
             accessibilityRole="button"
@@ -270,7 +279,6 @@ export default function Dashboard() {
               />
             </View>
           </Pressable>
-          </SpotlightTarget>
         }
       >
         {/* Main Balance Hero Card */}
@@ -355,8 +363,9 @@ export default function Dashboard() {
         </View>
         </MotionEntrance>
 
-        {!isNoCycleView && !tutorialMode ? (
+        {showBudgetBreakdown ? (
           <MotionEntrance delay={120} disableAnimation={tutorialMode}>
+          <SpotlightTarget targetId="dashboard-budget-breakdown">
           <Animated.View
             layout={LinearTransition.duration(Motion.durations.collapsible)}
             style={[
@@ -463,6 +472,7 @@ export default function Dashboard() {
               </Animated.View>
             ) : null}
           </Animated.View>
+          </SpotlightTarget>
           </MotionEntrance>
         ) : null}
 
