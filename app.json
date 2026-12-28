@@ -45,7 +45,15 @@
       "@react-native-community/datetimepicker",
       "expo-audio",
       "expo-status-bar",
-      "expo-asset"
+
+      "expo-asset",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PocketPal uses your photo library so you can choose a profile picture.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

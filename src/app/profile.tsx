@@ -12,6 +12,7 @@ import {
   usePalette,
 } from "@/components/app-ui";
 import { Spacing } from "@/constants/theme";
+import { ProfileAvatar } from "@/components/profile-avatar";
 import {
   currencyDigits,
   generateBackupJSON,
@@ -1065,9 +1066,17 @@ function LandingSettings({
       ) : null}
       <Surface style={[styles.profileCard, { gap: Spacing.twelve }]}>
         <View style={[ui.row, { gap: Spacing.twelve }]}>
-          <View style={[styles.avatarLarge, { backgroundColor: p.accentSoft, borderColor: p.border }]}>
-            <AppText variant="headline" color={p.accent}>{(name ? name.slice(0, 1) : "P").toUpperCase()}</AppText>
-          </View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Change profile picture"
+            onPress={() => router.push("/profile-picture" as RelativePathString)}
+            style={[styles.avatarLarge, { backgroundColor: p.accentSoft, borderColor: p.border }]}
+          >
+            <ProfileAvatar
+              selection={preferences.profilePicture}
+              size={48}
+            />
+          </Pressable>
           <View style={{ flex: 1, gap: Spacing.eight }}>
             <AppText variant="eyebrow" color={p.textSecondary}>STUDENT PROFILE</AppText>
             <View style={[ui.row, { gap: 8 }]}>
@@ -1076,6 +1085,15 @@ function LandingSettings({
                 <AppText variant="captionMedium" color={p.accent}>Save</AppText>
               </Pressable>
             </View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Personalize profile picture"
+              onPress={() => router.push("/profile-picture" as RelativePathString)}
+              hitSlop={6}
+              style={ui.textAction}
+            >
+              <AppText variant="captionMedium" color={p.accent}>Change profile picture</AppText>
+            </Pressable>
           </View>
         </View>
         <AppText variant="caption" color={p.textSecondary}>Local SQLite · Currency: {preferences.currency}</AppText>

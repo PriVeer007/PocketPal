@@ -15,6 +15,7 @@
     "expo-file-system": "~58.0.18",
     "expo-font": "~58.0.12",
     "expo-haptics": "~58.0.8",
+    "expo-image-picker": "~58.0.10",
     "expo-linear-gradient": "~58.0.4",
     "expo-linking": "~58.0.18",
     "expo-notifications": "~58.1.12",
@@ -48,7 +49,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test src/finance.test.mjs src/backup.test.mjs src/budget-mode-confirmation.test.mjs src/daily-check-in.test.mjs src/rollover-sandbox.test.mjs src/tutorial-state.test.mjs src/tutorial-demo.test.mjs src/tutorial-architecture.test.mjs"
+    "test": "node --test src/finance.test.mjs src/backup.test.mjs src/budget-mode-confirmation.test.mjs src/daily-check-in.test.mjs src/rollover-sandbox.test.mjs src/tutorial-state.test.mjs src/tutorial-demo.test.mjs src/tutorial-architecture.test.mjs src/activity-sort.test.mjs src/profile-avatar.test.mjs"
   },
   "private": true
 }

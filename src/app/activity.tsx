@@ -21,6 +21,7 @@ import { buildActivityRecords, describeActivityRecord, formatMoney, incomeSource
 import type { ActivityRecord } from '@/finance.mjs';
 import { CATEGORIES, Category, Expense, useFinance } from '@/store';
 import { markTutorialAction } from '@/tutorial-state-machine.mjs';
+import { sortActivityRecords } from '@/activity-sort.mjs';
 import { playPocketPalSound } from '@/fx/sound-manager';
 import { Spacing } from '@/constants/theme';
 import { MotionEntrance } from '@/components/motion';
@@ -51,6 +52,7 @@ export default function ActivityScreen() {
   const [expenseSubcategoriesExpanded, setExpenseSubcategoriesExpanded] = useState(true);
   const [incomeSubcategoriesExpanded, setIncomeSubcategoriesExpanded] = useState(true);
   const [query, setQuery] = useState('');
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest' | 'highest' | 'lowest'>('newest');
 
   const incomeSourceOptions = useMemo(
     () => incomeSourceFilterOptions(incomes),
@@ -92,18 +94,24 @@ export default function ActivityScreen() {
     });
   }, [records, filter, typeFilter, effectiveIncomeSourceFilter, query]);
 
-  const grouped = useMemo(() => {
-    return filtered.reduce<Record<string, ActivityRecord[]>>((acc, item) => {
-      const key = localDateKey(item.occurredAt);
-      if (!acc[key]) acc[key] = [];
-      acc[key].push(item);
-      return acc;
-    }, {});
-  }, [filtered]);
+  const sortedRecords: ActivityRecord[] = useMemo(
+    () => sortActivityRecords(filtered, sortOrder),
+    [filtered, sortOrder]
+  );
 
-  const sortedDays = useMemo(() => {
-    return Object.keys(grouped).sort((a, b) => b.localeCompare(a));
-  }, [grouped]);
+  const grouped = useMemo(() => {
+    const groups: { id: string; dayKey: string; items: ActivityRecord[] }[] = [];
+    sortedRecords.forEach((item) => {
+      const dayKey = localDateKey(item.occurredAt);
+      let group = groups[groups.length - 1];
+      if (!group || group.dayKey !== dayKey) {
+        group = { id: `${dayKey}-${groups.length}`, dayKey, items: [] };
+        groups.push(group);
+      }
+      group.items.push(item);
+    });
+    return groups;
+  }, [sortedRecords]);
 
   const confirmDelete = (item: Expense) => {
     if (tutorialMode) {
@@ -254,6 +262,33 @@ export default function ActivityScreen() {
         </SpotlightTarget>
         </MotionEntrance>
 
+        <View style={{ gap: Spacing.eight }}>
+          <AppText variant="captionMedium" color={p.textSecondary}>Sort by</AppText>
+          <View style={ui.wrapRow}>
+            {([
+              { id: 'newest' as const, label: 'Newest First' },
+              { id: 'oldest' as const, label: 'Oldest First' },
+              { id: 'highest' as const, label: 'Highest Amount First' },
+              { id: 'lowest' as const, label: 'Lowest Amount First' },
+            ]).map((option) => {
+              const active = sortOrder === option.id;
+              return (
+                <Pressable
+                  key={option.id}
+                  onPress={() => setSortOrder(option.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  style={[ui.chip, { backgroundColor: active ? p.accent : p.backgroundSelected }]}
+                >
+                  <AppText variant="captionMedium" color={active ? onAccent : p.text}>
+                    {option.label}
+                  </AppText>
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+
         {/* Expense category filters */}
         {typeFilter === 'all' || typeFilter === 'expense' ? (
           <Animated.View layout={LinearTransition.duration(450)}>
@@ -349,7 +384,7 @@ export default function ActivityScreen() {
             {filtered.length} {filtered.length === 1 ? 'Record' : 'Records'} Found
           </AppText>
           <AppText variant="caption" color={p.textSecondary}>
-            Newest First
+            Sort: {sortOrder === 'newest' ? 'Newest First' : sortOrder === 'oldest' ? 'Oldest First' : sortOrder === 'highest' ? 'Highest Amount First' : 'Lowest Amount First'}
           </AppText>
         </View>
 
@@ -359,11 +394,10 @@ export default function ActivityScreen() {
           disableAnimation={tutorialMode}
           style={{ gap: Spacing.sixteen }}
         >
-        {sortedDays.length ? (
-          sortedDays.map((dayKey) => {
-            const dayItems = grouped[dayKey];
+        {grouped.length ? (
+          grouped.map(({ id, items: dayItems }) => {
             return (
-              <View key={dayKey} style={{ gap: Spacing.eight }}>
+              <View key={id} style={{ gap: Spacing.eight }}>
                 <AppText variant="captionMedium" color={p.textSecondary}>
                   {formatDayHeader(dayItems[0].occurredAt)}
                 </AppText>

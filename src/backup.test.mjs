@@ -7,6 +7,7 @@ import {
   advanceMonthlyRollover,
   calculateBudgetSummary,
   calculateCycleLedgerTotals,
+  calculateLoggingStreak,
   calculateNoCycleSummary,
   calculateSpendingProfile,
   generateBackupJSON,
@@ -97,6 +98,9 @@ function createIsolatedDatabase() {
       animation_mode TEXT NOT NULL DEFAULT 'full',
       celebrations_enabled INTEGER NOT NULL DEFAULT 1,
       visual_style TEXT NOT NULL DEFAULT 'original',
+      profile_picture_mode TEXT NOT NULL DEFAULT 'default',
+      profile_builtin_avatar_id TEXT,
+      profile_photo_uri TEXT,
       tutorial_status TEXT NOT NULL DEFAULT 'not_started',
       tutorial_step INTEGER NOT NULL DEFAULT 1,
       tutorial_version INTEGER NOT NULL DEFAULT 2
@@ -124,8 +128,9 @@ function restoreIntoIsolatedDatabase(db, backup) {
       in_app_budget_alerts_enabled, daily_check_in_enabled,
       daily_check_in_hour, daily_check_in_minute, sound_effects_enabled,
       sound_volume, haptics_enabled, animation_mode, celebrations_enabled,
-      visual_style, tutorial_status, tutorial_step, tutorial_version
-    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
+      visual_style, profile_picture_mode, profile_builtin_avatar_id,
+      profile_photo_uri, tutorial_status, tutorial_step, tutorial_version
+    ) VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(
       p.name, p.currency, p.allowanceMinor, p.cycleStartDay, p.budgetingMode,
       p.noCycleOpeningBalanceMinor, p.noCycleExpensesThroughId,
       p.noCycleIncomesThroughId, p.noCycleGoalTransactionsThroughId,
@@ -135,6 +140,9 @@ function restoreIntoIsolatedDatabase(db, backup) {
       Number(p.dailyCheckInEnabled ?? false), p.dailyCheckInHour ?? 20, p.dailyCheckInMinute ?? 0,
       Number(p.soundEffectsEnabled ?? true), p.soundVolume ?? 0.6, Number(p.hapticsEnabled ?? true),
       p.animationMode ?? 'full', Number(p.celebrationsEnabled ?? true), p.visualStyle ?? 'original',
+      p.profilePicture?.mode ?? 'default',
+      p.profilePicture?.mode === 'builtin' ? p.profilePicture.avatarId : null,
+      p.profilePicture?.mode === 'custom' ? p.profilePicture.photoUri : null,
       p.tutorialStatus ?? 'not_started', p.tutorialStep ?? 1, 2
     );
     db.exec('DELETE FROM expenses; DELETE FROM incomes; DELETE FROM goals; DELETE FROM goal_transactions; DELETE FROM category_budgets; DELETE FROM zero_spend_days;');
@@ -201,6 +209,11 @@ function exportIsolatedDatabase(db) {
     animationMode: row.animation_mode,
     celebrationsEnabled: Boolean(row.celebrations_enabled),
     visualStyle: row.visual_style,
+    profilePicture: row.profile_picture_mode === 'builtin'
+      ? { mode: 'builtin', avatarId: row.profile_builtin_avatar_id }
+      : row.profile_picture_mode === 'custom'
+        ? { mode: 'custom', photoUri: row.profile_photo_uri }
+        : { mode: 'default' },
     tutorialStatus: row.tutorial_status,
     tutorialStep: row.tutorial_step,
     tutorialVersion: row.tutorial_version,
@@ -293,6 +306,32 @@ test('backup export round-trips financial records and IDs', () => {
   assert.deepEqual(restored.goals, goals);
   assert.deepEqual(restored.goalTransactions, transactions);
   assert.deepEqual(restored.preferences, preferences);
+});
+
+test('portable backup preserves built-in avatars and never exports device-local photo URIs', () => {
+  const preferences = {
+    profilePicture: { mode: 'builtin', avatarId: 'fern' },
+  };
+  const builtIn = JSON.parse(generateBackupJSON(preferences, [], [], {}));
+  assert.deepEqual(builtIn.preferences.profilePicture, { mode: 'builtin', avatarId: 'fern' });
+
+  preferences.profilePicture = { mode: 'custom', photoUri: 'file:///private/profile/photo.jpg' };
+  const portable = JSON.parse(generateBackupJSON(preferences, [], [], {}));
+  assert.deepEqual(portable.preferences.profilePicture, { mode: 'default' });
+  const localSnapshot = JSON.parse(generateBackupJSON(preferences, [], [], {}, [], [], [], {
+    includeLocalProfilePhotoUri: true,
+  }));
+  assert.deepEqual(localSnapshot.preferences.profilePicture, preferences.profilePicture);
+
+  for (const profilePicture of [
+    { mode: 'builtin', avatarId: 'not-a-pocketpal-avatar' },
+    { mode: 'custom', photoUri: '' },
+    { mode: 'default', photoUri: 'file:///stale.jpg' },
+  ]) {
+    const malformed = JSON.parse(generateBackupJSON({}, [], [], {}));
+    malformed.preferences.profilePicture = profilePicture;
+    assert.throws(() => validateBackupPayload(malformed), /Invalid PocketPal backup file/);
+  }
 });
 
 test('backup validator rejects malformed records, duplicate IDs, and invalid zero-spend dates', () => {
@@ -718,6 +757,11 @@ test('presentation backup covers the requested dates and round-trips through iso
   assert.ok(fs.existsSync(demoPath), 'presentation backup must exist');
   const backupText = fs.readFileSync(demoPath, 'utf8');
   const backup = JSON.parse(backupText);
+  assert.equal(
+    fs.readFileSync(path.join(process.cwd(), 'demo-backups', 'DEMO.json'), 'utf8'),
+    backupText,
+    'DEMO.json should not lag behind the presentation fixture'
+  );
   assert.doesNotThrow(() => validateBackupPayload(backup));
   const parsedBackup = parseRestoreBackupJSON(backupText);
   assert.equal(parsedBackup.info.version, 2);
@@ -735,16 +779,16 @@ test('presentation backup covers the requested dates and round-trips through iso
   for (const records of [backup.expenses, backup.incomes, backup.goalTransactions]) {
     const timestamps = records.map(({ occurredAt }) => Date.parse(occurredAt));
     assert.deepEqual(timestamps, [...timestamps].sort((a, b) => a - b), 'each transaction ledger must be chronologically ordered');
-    assert.ok(records.every(({ occurredAt }) => occurredAt >= '2026-11-12T00:00:00.000Z' && occurredAt < '2026-12-17T00:00:00.000Z'));
+    assert.ok(records.every(({ occurredAt }) => occurredAt >= '2026-11-12T00:00:00.000Z' && occurredAt < '2027-01-03T00:00:00.000Z'));
   }
-  assert.ok(backup.goals.every(({ createdAt }) => createdAt >= '2026-11-12T00:00:00.000Z' && createdAt < '2026-12-17T00:00:00.000Z'));
+  assert.ok(backup.goals.every(({ createdAt }) => createdAt >= '2026-11-12T00:00:00.000Z' && createdAt < '2027-01-03T00:00:00.000Z'));
   const start = new Date('2026-11-12T00:00:00.000Z');
-  const end = new Date('2026-12-16T00:00:00.000Z');
+  const end = new Date('2027-01-02T00:00:00.000Z');
   const calendarDays = Math.round((end - start) / 86400000) + 1;
-  assert.equal(calendarDays, 35, 'coverage must run from November 12 through December 16, 2026');
+  assert.equal(calendarDays, 52, 'coverage must run from November 12 through January 2, 2027');
   assert.equal(new Set(dateKeys).size, calendarDays - backup.zeroSpendDays.length);
   assert.equal(dateKeys[0], '2026-11-12');
-  assert.equal(dateKeys.at(-1), '2026-12-16');
+  assert.equal(dateKeys.at(-1), '2027-01-02');
 
   const countByDate = new Map();
   for (const dateKey of dateKeys) countByDate.set(dateKey, (countByDate.get(dateKey) ?? 0) + 1);
@@ -754,7 +798,7 @@ test('presentation backup covers the requested dates and round-trips through iso
     const weekday = new Date(`${dateKey}T00:00:00.000Z`).getUTCDay();
     assert.ok(weekday !== 0 && weekday !== 6, `${dateKey} must be a weekday zero-spend day`);
     assert.ok(!backup.expenses.some((expense) => expense.occurredAt.slice(0, 10) === dateKey), `${dateKey} must have no expenses`);
-    assert.ok(dateKey >= '2026-11-12' && dateKey <= '2026-12-16');
+    assert.ok(dateKey >= '2026-11-12' && dateKey <= '2027-01-02');
   }
   for (let day = 0; day < calendarDays; day += 1) {
     const date = new Date(start);
@@ -807,7 +851,12 @@ test('presentation backup covers the requested dates and round-trips through iso
   );
 
   const originalSummary = financialSummary(backup);
-  assert.equal(backup.preferences.monthlyRolloverCycleStart, '2026-12-01');
+  assert.equal(backup.preferences.monthlyRolloverCycleStart, '2027-01-01');
+  assert.deepEqual(backup.preferences.profilePicture, { mode: 'builtin', avatarId: 'fern' });
+  assert.equal(backup.expenses.length, 112);
+  assert.equal(backup.incomes.length, 12);
+  assert.equal(backup.goalTransactions.length, 12);
+  assert.ok(!JSON.stringify(backup).includes('file:///'), 'portable presentation backup must not contain a device-local photo URI');
   assert.equal(
     originalSummary.budget.availableMinor,
     backup.preferences.allowanceMinor + backup.preferences.monthlyRolloverMinor + originalSummary.totals.incomeMinor -
@@ -818,10 +867,10 @@ test('presentation backup covers the requested dates and round-trips through iso
   const spendingProfile = calculateSpendingProfile({
     expenses: backup.expenses,
     from: start,
-    to: new Date('2026-12-16T23:59:59.999Z'),
+    to: new Date('2027-01-02T23:59:59.999Z'),
     allowanceMinor: backup.preferences.allowanceMinor,
     savingsTransactions: backup.goalTransactions,
-    trend: weeklySpendTrend(backup.expenses, start, new Date('2026-12-16T23:59:59.999Z')),
+    trend: weeklySpendTrend(backup.expenses, start, new Date('2027-01-02T23:59:59.999Z')),
     currency: backup.preferences.currency,
   });
   assert.equal(spendingProfile.status, 'ready');
@@ -837,7 +886,7 @@ test('presentation backup covers the requested dates and round-trips through iso
     backup.preferences.monthlyRolloverMinor +
     originalSummary.budget.incomeTopUpMinor;
   assert.equal(originalSummary.budget.adjustedCycleBudgetMinor, cycleOpeningFunds);
-  const expectedRollover = advanceMonthlyRollover({
+  const novemberRollover = advanceMonthlyRollover({
     rolloverMinor: 0,
     cycleStartDate: '2026-11-01',
     targetCycleStartDate: '2026-12-01',
@@ -847,6 +896,17 @@ test('presentation backup covers the requested dates and round-trips through iso
     incomes: backup.incomes,
     goalTransactions: backup.goalTransactions,
   });
+  const expectedRollover = advanceMonthlyRollover({
+    rolloverMinor: novemberRollover.rolloverMinor,
+    cycleStartDate: novemberRollover.cycleStartDate,
+    targetCycleStartDate: '2027-01-01',
+    cycleStartDay: backup.preferences.cycleStartDay,
+    allowanceMinor: backup.preferences.allowanceMinor,
+    expenses: backup.expenses,
+    incomes: backup.incomes,
+    goalTransactions: backup.goalTransactions,
+  });
+  assert.equal(novemberRollover.cycleStartDate, '2026-12-01');
   assert.equal(backup.preferences.monthlyRolloverMinor, expectedRollover.rolloverMinor);
   assert.equal(backup.preferences.monthlyRolloverCycleStart, expectedRollover.cycleStartDate);
 
@@ -862,6 +922,13 @@ test('presentation backup covers the requested dates and round-trips through iso
     assert.deepEqual(restored.budgets, backup.budgets);
     assert.deepEqual(restored.zeroSpendDays, backup.zeroSpendDays);
     assert.deepEqual(financialSummary(restored), originalSummary);
+    const originalStreak = calculateLoggingStreak(backup.expenses, new Date(2027, 0, 2, 12), backup.zeroSpendDays);
+    const restoredStreak = calculateLoggingStreak(restored.expenses, new Date(2027, 0, 2, 12), restored.zeroSpendDays);
+    assert.deepEqual(originalStreak, { currentStreak: 52, longestStreak: 52, loggedToday: true });
+    assert.deepEqual(restoredStreak, originalStreak, 'restoring source records must preserve current and historical streaks');
+    assert.deepEqual(reconcileGoalBalances(restored.goals, restored.goalTransactions),
+      Object.fromEntries(restored.goals.map(({ id, savedMinor }) => [id, savedMinor])),
+      'restored goal balances must match the complete savings ledger');
 
     const dbExpenseMinor = db.prepare('SELECT COALESCE(SUM(amount_minor), 0) AS n FROM expenses').get().n;
     const dbIncomeMinor = db.prepare('SELECT COALESCE(SUM(amount_minor), 0) AS n FROM incomes').get().n;

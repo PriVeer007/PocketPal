@@ -32,6 +32,7 @@ const budgetAlertUnsuitableRoutes = new Set([
   'restore',
   'tutorial',
   'tutorial-selection',
+  'profile-picture',
 ]);
 
 Notifications.setNotificationHandler({
@@ -180,6 +181,7 @@ function RootNavigator() {
       'restore',
       'tutorial',
       'tutorial-selection',
+      'profile-picture',
     ]);
     if (unsuitable.has(currentRoute ?? '')) return;
     void markBudgetAlertPresented(budgetAlert.eventId).catch((markError) => {
@@ -302,6 +304,7 @@ function RootNavigator() {
         <Stack.Screen name="insights" listeners={refreshTutorialTargetsAfterTransition('/insights')} />
         <Stack.Screen name="goals" listeners={refreshTutorialTargetsAfterTransition('/goals')} />
         <Stack.Screen name="profile" listeners={refreshTutorialTargetsAfterTransition('/profile')} />
+        <Stack.Screen name="profile-picture" />
         <Stack.Screen name="settings/[category]" listeners={refreshTutorialTargetsAfterTransition('/settings/[category]')} />
         <Stack.Screen name="tutorial-selection" />
         <Stack.Screen name="tutorial" listeners={refreshTutorialTargetsAfterTransition('/tutorial')} />

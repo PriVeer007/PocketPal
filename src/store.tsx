@@ -42,6 +42,16 @@ import {
   updateDemoIncome,
 } from '@/tutorial-demo.mjs';
 import { clampTutorialStep } from '@/tutorial-state.mjs';
+import {
+  getProfilePicturePersistence,
+  normalizeProfilePicture,
+  resolveHydratedProfilePicture,
+  type ProfilePictureSelection,
+} from '@/profile-picture-state.mjs';
+import {
+  finalizeLegacyProfilePhotoMigration,
+  getLegacyProfilePhotoUri,
+} from '@/profile-avatar';
 
 export type Category = 'Food' | 'Transport' | 'Study' | 'Social' | 'Shopping' | 'Other';
 export type Reflection = 'Planned' | 'Spontaneous' | 'Needed' | 'Just wanted it';
@@ -117,6 +127,7 @@ export type Preferences = {
   animationMode: 'full' | 'reduced' | 'off';
   celebrationsEnabled: boolean;
   visualStyle: 'original' | 'glass';
+  profilePicture: ProfilePictureSelection;
 };
 
 export const CATEGORIES: readonly Category[] = ['Food', 'Transport', 'Study', 'Social', 'Shopping', 'Other'] as const;
@@ -160,6 +171,7 @@ const DEFAULT_PREFERENCES: Preferences = {
   animationMode: 'full',
   celebrationsEnabled: true,
   visualStyle: 'original',
+  profilePicture: { mode: 'default' },
 };
 
 type StoredBudgetPreferences = {
@@ -928,6 +940,58 @@ export async function migrateDatabase(db: SQLiteDatabase) {
       `);
     });
   }
+
+  const v17Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v17Result?.user_version ?? 0) < 17) {
+    await db.withTransactionAsync(async () => {
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(preferences)');
+      const names = new Set(columns.map((column) => column.name));
+      if (!names.has('profile_avatar_id')) {
+        await db.execAsync("ALTER TABLE preferences ADD COLUMN profile_avatar_id TEXT NOT NULL DEFAULT 'fern'");
+      }
+      await db.execAsync(`
+        UPDATE preferences
+        SET profile_avatar_id='fern'
+        WHERE profile_avatar_id IS NULL
+          OR profile_avatar_id NOT IN ('fern','sunny','river','berry','peach','midnight','photo');
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (17, datetime('now'));
+        PRAGMA user_version = 17;
+      `);
+    });
+  }
+
+  const v18Result = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
+  if ((v18Result?.user_version ?? 0) < 18) {
+    await db.withTransactionAsync(async () => {
+      const columns = await db.getAllAsync<{ name: string }>('PRAGMA table_info(preferences)');
+      const names = new Set(columns.map((column) => column.name));
+      if (!names.has('profile_picture_mode')) {
+        await db.execAsync("ALTER TABLE preferences ADD COLUMN profile_picture_mode TEXT NOT NULL DEFAULT 'default'");
+      }
+      if (!names.has('profile_builtin_avatar_id')) {
+        await db.execAsync('ALTER TABLE preferences ADD COLUMN profile_builtin_avatar_id TEXT');
+      }
+      if (!names.has('profile_photo_uri')) {
+        await db.execAsync('ALTER TABLE preferences ADD COLUMN profile_photo_uri TEXT');
+      }
+      await db.execAsync(`
+        UPDATE preferences
+        SET profile_picture_mode=CASE
+              WHEN profile_avatar_id='photo' THEN 'custom'
+              WHEN profile_avatar_id IN ('sunny','river','berry','peach','midnight') THEN 'builtin'
+              ELSE 'default'
+            END,
+            profile_builtin_avatar_id=CASE
+              WHEN profile_avatar_id IN ('sunny','river','berry','peach','midnight') THEN profile_avatar_id
+              ELSE NULL
+            END,
+            profile_photo_uri=NULL
+        WHERE id=1;
+        INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (18, datetime('now'));
+        PRAGMA user_version = 18;
+      `);
+    });
+  }
 }
 
 export type ExpenseInput = Omit<Expense, 'id'>;
@@ -998,6 +1062,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preferences, setPreferences] = useState(DEFAULT_PREFERENCES);
+  const profilePictureRef = useRef<ProfilePictureSelection>(DEFAULT_PREFERENCES.profilePicture);
+  const profilePictureRevisionRef = useRef(0);
+  const pendingProfilePictureWritesRef = useRef(0);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [incomes, setIncomes] = useState<Income[]>([]);
   const [goals, setGoals] = useState<Goal[]>([]);
@@ -1025,6 +1092,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   } | null>(null);
 
   const refresh = useCallback(async () => {
+    const profilePictureRevisionAtStart = profilePictureRevisionRef.current;
+    const pendingProfilePictureWriteAtStart = pendingProfilePictureWritesRef.current > 0;
     try {
       await reconcileMonthlyRollover(db, new Date());
       const [pref, rows, incomeRows, goalRows, goalTxRows, budgetRows, zeroRows] = await Promise.all([
@@ -1058,6 +1127,10 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           celebrations_enabled?: number;
           tutorial_version?: number;
           visual_style?: 'original' | 'glass';
+          profile_avatar_id?: string;
+          profile_picture_mode?: string;
+          profile_builtin_avatar_id?: string | null;
+          profile_photo_uri?: string | null;
         }>('SELECT * FROM preferences WHERE id = 1'),
         db.getAllAsync<{
           id: number;
@@ -1099,7 +1172,35 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       ]);
 
       if (pref) {
-        setPreferences({
+        const legacyPhotoUri = pref.profile_avatar_id === 'photo' ? getLegacyProfilePhotoUri() : null;
+        const hydratedProfilePicture = normalizeProfilePicture(
+          pref.profile_picture_mode,
+          pref.profile_builtin_avatar_id,
+          pref.profile_photo_uri,
+          pref.profile_avatar_id,
+          legacyPhotoUri,
+        );
+        if (
+          pref.profile_picture_mode === undefined ||
+          (pref.profile_picture_mode === 'custom' && !pref.profile_photo_uri && legacyPhotoUri)
+        ) {
+          const storedSelection = getProfilePicturePersistence(hydratedProfilePicture);
+          await db.runAsync(
+            `UPDATE preferences SET profile_picture_mode=?, profile_builtin_avatar_id=?, profile_photo_uri=? WHERE id=1`,
+            storedSelection.mode,
+            storedSelection.avatarId,
+            storedSelection.photoUri,
+          );
+          if (hydratedProfilePicture.mode === 'custom' && legacyPhotoUri) {
+            finalizeLegacyProfilePhotoMigration();
+          }
+        }
+        setPreferences(() => {
+          const preserveNewerSelection =
+            pendingProfilePictureWriteAtStart ||
+            profilePictureRevisionRef.current !== profilePictureRevisionAtStart ||
+            pendingProfilePictureWritesRef.current > 0;
+          const next: Preferences = {
           name: pref.name,
           currency: pref.currency,
           allowanceMinor: pref.allowance_minor,
@@ -1137,6 +1238,14 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
               : 'full',
           celebrationsEnabled: pref.celebrations_enabled !== 0,
           visualStyle: pref.visual_style === 'glass' ? 'glass' : 'original',
+          profilePicture: resolveHydratedProfilePicture(
+            profilePictureRef.current,
+            hydratedProfilePicture,
+            preserveNewerSelection,
+          ),
+          };
+          profilePictureRef.current = next.profilePicture;
+          return next;
         });
       }
       setExpenses(
@@ -1197,7 +1306,6 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
   }, [db]);
 
   useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- Hydrating persisted database on mount
     void refresh().catch((err) => {
       setError(err instanceof Error ? err.message : 'Database error');
       setReady(true);
@@ -1503,6 +1611,15 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
 
   const savePreferences = useCallback(
     async (patch: Partial<Preferences>) => {
+      const previousProfilePicture = profilePictureRef.current;
+      const profilePictureRevision = patch.profilePicture
+        ? profilePictureRevisionRef.current + 1
+        : profilePictureRevisionRef.current;
+      if (patch.profilePicture) {
+        profilePictureRevisionRef.current = profilePictureRevision;
+        profilePictureRef.current = patch.profilePicture;
+        pendingProfilePictureWritesRef.current += 1;
+      }
       if (tutorialMode) {
         setPreferences((current) => {
           const next = { ...current, ...patch };
@@ -1519,14 +1636,18 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
             next.monthlyEffectiveAt =
               nextCycleStart(new Date(), patch.cycleStartDay).toISOString();
           }
+          profilePictureRef.current = next.profilePicture;
           return next;
         });
+        if (patch.profilePicture) pendingProfilePictureWritesRef.current -= 1;
         return;
       }
-      await runMonitoredMutation(async () => {
+      try {
+        await runMonitoredMutation(async () => {
       const next: Preferences = {
         ...preferences,
         ...patch,
+        profilePicture: patch.profilePicture ?? profilePictureRef.current,
         cycleStartDay: patch.cycleStartDay !== undefined ? Math.min(28, Math.max(1, patch.cycleStartDay)) : preferences.cycleStartDay,
       };
       await db.withTransactionAsync(async () => {
@@ -1579,6 +1700,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           next.monthlyEffectiveAt = nextCycleStart(now, next.cycleStartDay).toISOString();
         }
 
+        const pictureColumns = getProfilePicturePersistence(next.profilePicture);
         await db.runAsync(
           `UPDATE preferences SET name=?, currency=?, allowance_minor=?, cycle_start_day=?,
             budgeting_mode=?, no_cycle_opening_balance_minor=?, no_cycle_expenses_through_id=?,
@@ -1588,7 +1710,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
             budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
             daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=?,
             sound_effects_enabled=?, sound_volume=?, haptics_enabled=?,
-            animation_mode=?, celebrations_enabled=?, tutorial_version=?, visual_style=? WHERE id=1`,
+            animation_mode=?, celebrations_enabled=?, tutorial_version=?, visual_style=?,
+            profile_avatar_id=?, profile_picture_mode=?, profile_builtin_avatar_id=?,
+            profile_photo_uri=? WHERE id=1`,
           next.name,
           next.currency,
           next.allowanceMinor,
@@ -1615,11 +1739,27 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
           next.animationMode,
           Number(next.celebrationsEnabled),
           next.tutorialVersion,
-          next.visualStyle
+          next.visualStyle,
+          next.profilePicture.mode === 'builtin'
+            ? next.profilePicture.avatarId
+            : next.profilePicture.mode === 'custom' ? 'photo' : 'fern',
+          pictureColumns.mode,
+          pictureColumns.avatarId,
+          pictureColumns.photoUri
         );
       });
       setPreferences(next);
       });
+        if (patch.profilePicture) pendingProfilePictureWritesRef.current -= 1;
+      } catch (saveError) {
+        if (patch.profilePicture) {
+          if (profilePictureRevisionRef.current === profilePictureRevision) {
+            profilePictureRef.current = previousProfilePicture;
+          }
+          pendingProfilePictureWritesRef.current -= 1;
+        }
+        throw saveError;
+      }
       if (patch.inAppBudgetAlertsEnabled === true) {
         await loadNextBudgetAlert();
       } else if (patch.inAppBudgetAlertsEnabled === false) {
@@ -2175,7 +2315,9 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         no_cycle_goal_transactions_through_id=0, monthly_effective_at=NULL,
         monthly_rollover_minor=0, monthly_rollover_cycle_start=NULL,
         pacing_mode='adaptive', onboarded=0, tutorial_status='not_started',
-        tutorial_step=1, tutorial_version=2, visual_style='original' WHERE id=1`);
+        tutorial_step=1, tutorial_version=2, visual_style='original',
+        profile_avatar_id='fern', profile_picture_mode='default',
+        profile_builtin_avatar_id=NULL, profile_photo_uri=NULL WHERE id=1`);
     });
     await refresh();
     await resetBudgetAlertBaseline();
@@ -2283,7 +2425,7 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         app?: string;
         version?: number;
         schemaVersion?: number;
-        preferences?: Partial<Preferences>;
+        preferences?: Partial<Preferences> & { profileAvatarId?: string };
         expenses?: Expense[];
         incomes?: Income[];
         goals?: Goal[];
@@ -2299,7 +2441,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
         budgets,
         zeroSpendDays,
         incomes,
-        goalTransactions
+        goalTransactions,
+        { includeLocalProfilePhotoUri: true }
       );
       const currentNoCycleActive =
         getBudgetModeState(preferences).activeMode === 'no_cycle';
@@ -2324,6 +2467,17 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
       const applyPayload = async (source: typeof payload) => {
         await db.withTransactionAsync(async () => {
           if (source.preferences) {
+            const restoredPicture = normalizeProfilePicture(
+              source.preferences.profilePicture?.mode,
+              source.preferences.profilePicture?.mode === 'builtin'
+                ? source.preferences.profilePicture.avatarId
+                : null,
+              source.preferences.profilePicture?.mode === 'custom'
+                ? source.preferences.profilePicture.photoUri
+                : null,
+              source.preferences.profileAvatarId,
+            );
+            const restoredPictureColumns = getProfilePicturePersistence(restoredPicture);
             await db.runAsync(
               `UPDATE preferences SET name=?, currency=?, allowance_minor=?, cycle_start_day=?,
                 budgeting_mode=?, no_cycle_opening_balance_minor=?, no_cycle_expenses_through_id=?,
@@ -2333,7 +2487,8 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 budget_notifications_enabled=?, in_app_budget_alerts_enabled=?,
                 daily_check_in_enabled=?, daily_check_in_hour=?, daily_check_in_minute=?,
                 sound_effects_enabled=?, sound_volume=?, haptics_enabled=?,
-                animation_mode=?, celebrations_enabled=?, visual_style=?,
+                animation_mode=?, celebrations_enabled=?, visual_style=?, profile_avatar_id=?,
+                profile_picture_mode=?, profile_builtin_avatar_id=?, profile_photo_uri=?,
                 tutorial_status=?, tutorial_step=?, tutorial_version=? WHERE id=1`,
               source.preferences.name || '',
               source.preferences.currency || 'INR',
@@ -2383,6 +2538,12 @@ function FinanceProvider({ children }: { children: React.ReactNode }) {
                 ? 1
                 : source.preferences.celebrationsEnabled ? 1 : 0,
               source.preferences.visualStyle === 'glass' ? 'glass' : 'original',
+              restoredPicture.mode === 'builtin'
+                ? restoredPicture.avatarId
+                : restoredPicture.mode === 'custom' ? 'photo' : 'fern',
+              restoredPictureColumns.mode,
+              restoredPictureColumns.avatarId,
+              restoredPictureColumns.photoUri,
               source.preferences.tutorialStatus ?? 'not_started',
               Math.min(TUTORIAL_STEPS.length, Math.max(1, Number(source.preferences.tutorialStep) || 1)),
               2
